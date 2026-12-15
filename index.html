@@ -196,19 +196,40 @@ function historyView(){
 }
 function playersView(){
  const r=totals();
- return pair('<h1>Игроки</h1>',btn(ico('plus')+'Добавить','addPlayer()','quiet'))+'<input style="margin:15px 0" type="search" aria-label="Фамилия или имя" placeholder="Фамилия или имя" oninput="filterList(this.value)"><div class="panel" id="roster">'+db.players.map((_,i)=>i).sort(nameOrder).map(p=>btn('<span class="rate">'+rate(r[p].rate)+'</span><div class="grow"><b>'+nm(p)+'</b><small>'+roles[db.players[p].role]+'</small></div><small>Игр · '+r[p].played+'</small>','profile('+p+')','item')).join('')+'</div><div id="noResult" class="empty" hidden>Никого не нашли</div>'
+ return pair('<h1>Игроки</h1>',btn(ico('plus')+'Добавить','addPlayer()','quiet'))+'<input style="margin:15px 0" type="search" aria-label="Фамилия или имя" placeholder="Фамилия или имя" oninput="filterList(this.value)"><div class="panel" id="roster">'+db.players.map((_,i)=>i).sort(nameOrder).map(p=>btn('<span class="rate">'+rate(r[p].rate)+'</span><div class="grow"><b>'+nm(p)+'</b><small id="position-'+p+'">'+roles[db.players[p].role]+'</small></div><small>Игр · '+r[p].played+'</small>','profile('+p+')','item')).join('')+'</div><div id="noResult" class="empty" hidden>Никого не нашли</div>'
 }
 function filterList(v){let found=0;for(let b of $('roster').children){let ok=b.querySelector('b').textContent.toLowerCase().includes(v.toLowerCase().trim());b.style.display=ok?'flex':'none';if(ok)found++}$('noResult').hidden=!!found}
 function profile(p){
  let x=totals()[p],m={'Матчи':x.played,'Победы':x.w,'Ничьи':x.d,'Поражения':x.l,'Голы':x.goal,'Ассисты':x.assist,'Гол + пас':x.goal+x.assist,'Автоголы':x.own,'Полезные действия':x.good,'Доля побед':x.played?Math.round(x.w/x.played*100)+'%':'—'};
  if(x.gk){m['Сейвы']=x.save;m['Пропущено']=x.against}
- modal('Карточка игрока','<div class="hero"><div class="pitch"></div>'+pair('<div><h2>'+nm(p)+'</h2><span>'+roles[db.players[p].role]+'</span></div>','<b style="color:var(--mint);font-size:40px">'+rate(x.rate)+'</b>')+'</div><div class="grid">'+Object.entries(m).map(([k,v])=>'<div class="stat"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div><p class="note">Учитываются завершённые матчи.</p>'+btn('Как считается рейтинг','ratingInfo('+p+')','secondary'))
+ modal('Карточка игрока','<div class="hero"><div class="pitch"></div>'+pair('<div><h2>'+nm(p)+'</h2><span>'+roles[db.players[p].role]+'</span></div>','<b style="color:var(--mint);font-size:40px">'+rate(x.rate)+'</b>')+'</div>'+(admin?btn(ico('edit')+'Изменить позицию','editPosition('+p+')','secondary'):'')+'<div class="grid">'+Object.entries(m).map(([k,v])=>'<div class="stat"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div><p class="note">Учитываются завершённые матчи.</p>'+btn('Как считается рейтинг','ratingInfo('+p+')','secondary'))
+}
+function positionOptions(role){
+ return roles.map((v,i)=>'<option value="'+i+'" '+(i===role?'selected':'')+'>'+v+'</option>').join('')
+}
+function editPosition(p){
+ if(!admin||!db.players[p])return;
+ modal('Позиция игрока','<h3>'+nm(p)+'</h3><label for="profilePosition">Предпочитаемая позиция</label><select id="profilePosition">'+positionOptions(db.players[p].role)+'</select>'+
+ btn('Сохранить','savePosition('+p+')','primary')+btn('Отмена','profile('+p+')','secondary'))
+}
+function savePosition(p){
+ if(!admin||!db.players[p])return;
+ if(blocked)return details();
+ const role=Number($('profilePosition').value);
+ if(!Number.isInteger(role)||!roles[role])return;
+ if(db.players[p].role!==role){
+  db.players[p].role=role;
+  persist(p);
+  const label=$('position-'+p);
+  if(label)label.textContent=roles[role]
+ }
+ profile(p)
 }
 function ratingInfo(p){modal('Рейтинг от 1 до 99','<p>Стартовый рейтинг по умолчанию — 65. Каждый из первых 20 завершённых матчей даёт +0,1. Всего можно получить до +2 за участие.</p><p>Бонус игрока сейчас <b>+'+gamesBonus(totals()[p].played).toFixed(1).replace('.',',')+'</b>.</p><p>Гол +4, пас +3, полезное действие +2 (до трёх за матч), сейв +0,5, автогол −2.</p><p>За каждые 4 очка сверх среднего за матч игрок получает 1 к рейтингу. Ниже среднего рейтинг снижается по тому же правилу. Предел изменения за личный вклад — 1,5.</p><p>Дополнительно учитываем силу соперника. При равных командах победа даёт +1, поражение −1, ничья 0. Округляем только при показе.</p>'+btn('К игроку','profile('+p+')','secondary'))}
 function addPlayer(fromSetup=false){protect(()=>{
- modal('Новый игрок','<form id="newplayer"><label for="name">Фамилия и имя</label><input id="name" required placeholder="Смирнов Алексей" maxlength="60" autocomplete="off"><label for="pos">Позиция</label><select id="pos">'+roles.map((v,i)=>'<option value="'+i+'">'+v+'</option>').join('')+'</select><label for="base">Стартовый рейтинг</label><input id="base" inputmode="numeric" type="number" min="1" max="99" value="'+DEFAULT_RATING+'" placeholder="65"><button class="primary">Добавить</button></form>');
+ modal('Новый игрок','<form id="newplayer"><label for="name">Фамилия и имя</label><input id="name" required placeholder="Смирнов Алексей" maxlength="60" autocomplete="off"><label for="pos">Позиция</label><select id="pos">'+positionOptions(0)+'</select><label for="base">Стартовый рейтинг</label><input id="base" inputmode="numeric" type="number" min="1" max="99" value="'+DEFAULT_RATING+'" placeholder="65"><button class="primary">Добавить</button></form>');
  $('newplayer').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim().replace(/\s+/gu,' ');$('name').setCustomValidity('');if(!name.includes(' ')){$('name').setCustomValidity('Укажи фамилию и имя через пробел');$('name').reportValidity();$('name').oninput=()=>$('name').setCustomValidity('');return}if(db.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){$('name').setCustomValidity('Уточни имя, чтобы различать игроков');$('name').reportValidity();$('name').oninput=()=>$('name').setCustomValidity('');return}
- db.players.push({name,role:+$('pos').value,base:$('base').value?+$('base').value:DEFAULT_RATING});closeDlg();persist(true);render();if(fromSetup){draft.ids.add(db.players.length-1);chooseRoster()}}
+ db.players.push({name,role:+$('pos').value,base:$('base').value?+$('base').value:DEFAULT_RATING});closeDlg();persist(db.players.length-1);render();if(fromSetup){draft.ids.add(db.players.length-1);chooseRoster()}}
 })}
 let pending;
 function begin(k,t=seconds(game()),i=-1){

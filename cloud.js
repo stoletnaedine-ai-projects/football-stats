@@ -64,8 +64,9 @@ function decode(players,matches){
   return {...meta(g),teams,keep,ev,place:g.venue,start:Date.parse(g.started_at),end:g.ended_at?Date.parse(g.ended_at):0}
  })}
 }
-async function persist(isPlayer=false){
- const r=isPlayer?db.players.at(-1):game();
+async function persist(playerIndex=null){
+ const isPlayer=playerIndex!==null;
+ const r=isPlayer?db.players[playerIndex]:game();
  r.id??=crypto.randomUUID();r.rev=(r.rev||0)+1;r.op=crypto.randomUUID();
  queue.push({table:isPlayer?'football_players':'football_matches',body:encode(r,isPlayer)});
  stamp++;await checkpoint();

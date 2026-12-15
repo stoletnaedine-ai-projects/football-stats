@@ -7,7 +7,7 @@ const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const app=html.match(/<script>([\s\S]+?)<\/script>/)[1];
 const cloud=fs.readFileSync(__dirname+'/../cloud.js','utf8');
 const nodes={};
-const doc={getElementById(id){return nodes[id]??={classList:{toggle(){}},style:{},close(){},focus(){}}},querySelector(){return null},addEventListener(){}};
+const doc={getElementById(id){return nodes[id]??={classList:{toggle(){}},style:{},close(){this.open=false},showModal(){this.open=true},focus(){}}},querySelector(){return null},addEventListener(){}};
 const context=vm.createContext({console,assert,crypto,URL,document:doc,navigator:{onLine:false},window:{addEventListener(){}},localStorage:{getItem(){},setItem(){}},structuredClone,indexedDB,setInterval(){},setTimeout(){},clearTimeout(){}});
 vm.runInContext(app+'\n'+cloud,context);
 vm.runInContext(`
@@ -16,7 +16,7 @@ vm.runInContext(`
  assert(ready);assert.equal(db.players.length,0);
  admin=true;session={access:'test',until:Date.now()+1000000};
  for(const n of ['A','B']){
-  db.players.push({name:n,base:null,role:0});await persist(true)
+  db.players.push({name:n,base:null,role:0});await persist(db.players.length-1)
  }
  db.games.push({start:Date.now(),end:0,place:'Field',keep:[0,1],teams:[[0],[1]],ev:[]});gid=0;
  await persist();
@@ -46,6 +46,22 @@ vm.runInContext(`
  assert.equal(remote.football_matches[0].revision,2);
  assert.equal(tally(game()).sc[0],1);
  assert.equal((await openStorage()).queue.length,0);
+ navigator.onLine=false;
+ const originalID=db.players[0].id,oldGame=JSON.stringify(game()),oldRating=totals()[0].rate;
+ admin=false;profile(0);assert(!$('sheet').innerHTML.includes('Изменить позицию'));
+ $('profilePosition').value='2';savePosition(0);
+ assert.equal(db.players[0].role,0);
+ admin=true;profile(0);assert($('sheet').innerHTML.includes('Изменить позицию'));
+ editPosition(0);$('profilePosition').value='2';savePosition(0);await flush;closeDlg();
+ assert.equal(queue.length,1);assert.equal(queue[0].body.id,originalID);
+ assert.equal(queue[0].body.position_code,2);assert.equal(queue[0].body.revision,2);
+ assert.equal((await openStorage()).db.players[0].role,2);
+ assert.equal(db.players[1].role,0);assert.equal(JSON.stringify(game()),oldGame);
+ assert.equal(totals()[0].rate,oldRating);
+ navigator.onLine=true;await sync();
+ assert.equal(queue.length,0);assert.equal(remote.football_players[0].position_code,2);
+ assert.equal(remote.football_players[1].position_code,0);
+ console.log('Editor-only position change, offline persistence and sync PASS');
  navigator.onLine=false;
  game().ev.push({k:'save',p:0,t:7,a:null});await persist();
  remote.football_matches[0]={...remote.football_matches[0],revision:3,operation_id:crypto.randomUUID()};
