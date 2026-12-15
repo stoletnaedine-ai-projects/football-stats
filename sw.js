@@ -1,5 +1,5 @@
 const prefix='football-stats-shell-';
-const cacheName=prefix+'v2';
+const cacheName=prefix+'v3';
 const shell=['./','./index.html','./cloud.js','./icon.svg','./app.webmanifest'];
 self.addEventListener('install',event=>event.waitUntil(
  caches.open(cacheName).then(cache=>cache.addAll(shell.map(s=>new Request(new URL(s,self.registration.scope),{cache:'reload'}))))

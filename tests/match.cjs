@@ -59,6 +59,32 @@ assert.notEqual(side(draft,8),side(draft,0));console.log('balanced',n,draft.team
 startMatch();assert.equal(seconds(game()),0);assert.equal(active(),2)
 for(let i=0;i<16;i++)profile(i);
 for(const t of ['field','games','people'])go(t)
-console.log('PASS');
+const saved=db;
+db={players:['Смирнов Ян','Смирнов Алексей','Абрамов Лев','Яковлев Артём Олег'].map(name=>({name,base:null,role:0})),games:[]};
+assert.equal(totals()[0].rate,65);
+assert.deepEqual(byAttendance(db.players.keys()),[2,1,0,3]);
+const playedGame={teams:[[3],[1]],keep:[3,1],ev:[],place:'Поле',start:1,end:3};
+db.games.push({...playedGame,end:0});
+assert.equal(totals()[3].played,0);
+db.games.push(playedGame);
+assert.deepEqual(byAttendance(db.players.keys()),[1,3,2,0]);
+assert.equal(totals()[3].rate,65.1);
+assert.deepEqual(venueOptions(),['МШК','Искандер','Физра','Поле']);
+db.games.push({...playedGame,place:'  фИзРА  '});
+assert.equal(venueOptions().length,4);
+for(let n=0;n<40;n++)db.games.push(playedGame);
+assert.equal(totals()[3].rate,67);
+assert.equal(totals()[2].rate,65);
+assert.equal(totals()[3].rate,67);
+draft={ids:new Set([3,1]),place:'Новый стадион',teams:null};
+chooseRoster();
+assert($('sheet').innerHTML.includes('Своя площадка'));
+assert($('sheet').innerHTML.indexOf('Яковлев Артём Олег')<$('sheet').innerHTML.indexOf('Абрамов Лев'));
+assert($('sheet').innerHTML.includes('Смирнов Алексей'));
+draft.place='  Новый   стадион ';
+balance();
+assert.equal(draft.place,'Новый стадион');
+db=saved;
+console.log('Names, attendance order, default 65, bonus cap and custom venues PASS');
 assert(!matchView().includes('undefined'));
 `, context, {filename:'checks'});

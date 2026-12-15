@@ -42,7 +42,7 @@ function checkpoint(){
 function encode(row,isPlayer){
  const id=n=>db.players[n].id;
  const record={id:row.id,revision:row.rev,operation_id:row.op};
- if(isPlayer)return {...record,display_name:row.name,position_code:row.role,initial_rating:row.base};
+ if(isPlayer)return {...record,display_name:row.name,position_code:row.role,initial_rating:row.base??DEFAULT_RATING};
  return {...record,venue:row.place,started_at:new Date(row.start).toISOString(),ended_at:row.end?new Date(row.end).toISOString():null,
  teams:row.teams.map(t=>t.map(id)),keepers:row.keep.map(id),
  events:row.ev.map(e=>({k:e.k,t:e.t,p:id(e.p),a:e.a==null?null:id(e.a)}))}
@@ -51,7 +51,7 @@ function decode(players,matches){
  const ids=new Map(players.map((p,i)=>[p.id,i]));
  function idx(id){if(!ids.has(id))throw Error('missing player');return ids.get(id)}
  const meta=r=>({id:r.id,op:r.operation_id,rev:r.revision});
- return {players:players.map(p=>({...meta(p),name:p.display_name,role:p.position_code,base:p.initial_rating})),
+ return {players:players.map(p=>({...meta(p),name:p.display_name,role:p.position_code,base:p.initial_rating??DEFAULT_RATING})),
  games:matches.map(g=>{
   const teams=g.teams.map(t=>t.map(idx)),keep=g.keepers.map(idx);
   if(!keep.every((p,i)=>teams[i].includes(p)))throw Error('keeper');
