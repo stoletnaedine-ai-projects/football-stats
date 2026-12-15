@@ -79,6 +79,17 @@ input[type=checkbox]{width:21px;height:21px;accent-color:var(--green);flex-shrin
 #venueChoice button:last-child{flex-basis:100%;color:var(--green)}
 #venueChoice button:last-child[aria-pressed=true]{color:white}
 #upgrade{font-size:14px;display:block;margin:20px auto;text-align:center;color:#47675e}
+.own-action,.final-delete{background:#bd2438;color:#fff}
+.own-action{flex:none;padding-inline:14px}
+.history-row{display:flex;align-items:center;border-bottom:1px solid var(--line);padding-right:7px}
+.history-row .item{border:0;min-width:0;flex:1}
+.history-row .remove{color:#b02236;border-radius:12px;background:#fff0f1;font-size:14px;padding:8px}
+.final-delete:disabled{opacity:.55}
+.team .saves{font-size:13px;font-weight:500;color:#d9ede3}
+.sheet .grid .save-side{display:flex;flex-direction:column;min-height:84px;font-size:17px}
+.save-side span{font-size:15px;color:var(--ink)}
+.sheet .grid .save-side.blue{background:#e8f0ff!important;border-color:#aac3fa!important}
+.sheet .grid .save-side.red{background:#ffe9ed!important;border-color:#f7b7c1!important}
 </style></head>
 <body><header id="head"></header><button id="sync" onclick="details()">Загрузка…</button><main id="root"></main><nav id="nav"></nav><dialog id="dlg"><div class="sheet" id="sheet"></div></dialog><div role="status" id="toast"></div>
 <script>
@@ -108,24 +119,32 @@ let db={players:[],games:[]},admin=false,tab='field',gid=-1,token;
 const game=()=>db.games[gid], nm=p=>esc(db.players[p]?.name), side=(g,p)=>g.teams[0].includes(p)?0:1;
 const seconds=g=>Math.max(0,Math.floor(((g.end||Date.now())-g.start)/1000));
 function notify(s){clearTimeout(token);$('toast').textContent=s;token=setTimeout(()=>$('toast').textContent='',2300)}
-function modal(title,body){$('sheet').innerHTML=pair('<h2>'+title+'</h2>','<button aria-label="Закрыть" onclick="closeDlg()">'+ico('close')+'</button>')+body;if(!$('dlg').open)$('dlg').showModal();$('sheet').scrollTop=0}
+function modal(title,body,action=''){
+ const close='<button aria-label="Закрыть" onclick="closeDlg()">'+ico('close')+'</button>';
+ const heading='<h2>'+title+'</h2>';
+ $('sheet').innerHTML=(action?pair('<div class="row">'+close+heading+'</div>',action):pair(heading,close))+body;if(!$('dlg').open)$('dlg').showModal();$('sheet').scrollTop=0}
 function closeDlg(){$('dlg').close()}
-function keepAt(g,t,skip=null){let a=g.keep.slice();for(const e of g.ev)if(e!==skip&&e.t<=t&&e.k==='keeper')a[side(g,e.p)]=e.p;return a}
+const eventSide=(g,e)=>e.p==null?e.s:side(g,e.p);
+function keepAt(g,t,skip=null){let a=g.keep.slice();for(const e of g.ev)if(e!==skip&&e.t<=t&&e.k==='keeper')a[eventSide(g,e)]=e.p;return a}
 function tally(g){
- let sc=[0,0],stats={},kg=g.keep.slice();for(const p of g.teams.flat())stats[p]={goal:0,own:0,assist:0,save:0,good:0,gk:0,against:0};
- for(const p of kg)stats[p].gk=1;
+ let sc=[0,0],saves=[0,0],stats={},kg=g.keep.slice();for(const p of g.teams.flat())stats[p]={goal:0,own:0,assist:0,save:0,good:0,gk:0,against:0};
+ for(const p of kg)if(p!=null)stats[p].gk=1;
  for(const e of g.ev){
-  let s=side(g,e.p);
-  if(e.k==='keeper'){kg[s]=e.p;stats[e.p].gk=1;continue}
-  if(e.k==='save'){stats[kg[s]].save++;continue}
+  let s=eventSide(g,e);
+  if(e.k==='keeper'){kg[s]=e.p;if(e.p!=null)stats[e.p].gk=1;continue}
+  if(e.k==='save'){
+   saves[s]++;
+   if(e.p!=null&&kg[s]!=null)stats[kg[s]].save++;
+   continue
+  }
   stats[e.p][e.k]++;
   if(e.k==='goal'||e.k==='own'){
    if(e.k==='own')s=1-s;
-   sc[s]++; stats[kg[1-s]].against++;
+   sc[s]++;if(kg[1-s]!=null)stats[kg[1-s]].against++;
    if(e.k==='goal'&&e.a!=null)stats[e.a].assist++
   }
  }
- return {sc,stats,kg}
+ return {sc,stats,kg,saves}
 }
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b)),avg=a=>a.reduce((s,n)=>s+n,0)/a.length;
 const points=x=>4*x.goal+3*x.assist+2*Math.min(x.good,3)+.5*x.save-2*x.own;
@@ -157,7 +176,7 @@ const rate=x=>Math.round(x??DEFAULT_RATING);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v5</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v6</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
  $('root').innerHTML=({field:matchView,people:playersView,games:historyView}[tab])()+'<a id="upgrade" href="./update.html">Проверить обновления</a>';
  setSyncLabel();
@@ -167,27 +186,31 @@ const active=()=>db.games.findIndex(g=>!g.end);
 function tick(){if(game()&&$('tick')&&tab==='field')$('tick').textContent=tm(seconds(game()))}
 setInterval(tick,500);
 function eventName(g,e){
- if(e.k!=='save')return e.p;
+ if(e.k!=='save'||e.p==null)return e.p;
  const s=side(g,e.p);let id=g.keep[s];
- for(const ev of g.ev){if(e===ev)break;if(ev.k==='keeper'&&side(g,ev.p)===s)id=ev.p}
+ for(const ev of g.ev){if(e===ev)break;if(ev.k==='keeper'&&eventSide(g,ev)===s)id=ev.p}
  return id
+}
+function eventLabel(g,e){
+ const p=eventName(g,e);
+ return p==null?team[eventSide(g,e)]:nm(p)
 }
 function matchView(){
  if(!game()&&db.players.length)return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Игроков в списке · '+db.players.length+'</div></div><div class="section"><h2>Первая игра</h2><p>Выбери площадку и отметь тех, кто сегодня играет.</p></div>'+btn(ico('plus')+'Новый матч','setup()','primary')+btn('Все игроки', "go('people')",'secondary');
  if(!game())return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Матчей пока нет</div></div><div class="section"><h2>Первая игра</h2><p>Добавь игроков, выбери площадку и раздели участников на две команды.</p></div>'+btn(ico('plus')+'Добавить игрока','addPlayer()','primary')+btn('Новый матч','setup()','secondary');
 
- const g=game(),{sc,kg}=tally(g);
+ const g=game(),{sc,saves}=tally(g);
  const actions=Object.entries({goal:'Гол',save:'Сейв',good:'Полезное<br>действие'}).map(([k,v])=>btn(ico(k)+v,"begin('"+k+"')")).join('');
- const shirt=s=>'<div class="team">'+ico('shirt',color[s]) +team[s]+'</div>';
+ const shirt=s=>'<div class="team">'+ico('shirt',color[s]) +team[s]+'<span class="saves">Сейвы · '+saves[s]+'</span></div>';
  const title=g.end?'Матч завершён':'<i class="dot"></i><span id="tick">'+tm(seconds(g))+'</span>';
  let html='<div class="hero"><div class="pitch"></div><div class="center"><div class="timer">'+title+'</div></div><div class="score">'+shirt(0)+'<div class="nums">'+sc[0]+'<span>:</span>'+sc[1]+'</div>'+shirt(1)+'</div><div class="meta">'+esc(g.place)+' · '+day(g.start)+'<br>'+clock(g.start)+(g.end?' — '+clock(g.end):' · Идёт матч')+'</div></div>';
  if(!g.end)html+='<div class="actions">'+actions+'</div>'+pair(btn('Сменить вратаря',"begin('keeper')",'quiet'),btn(ico('stop')+'Завершить матч','finish()','quiet'));
  else html+=btn(active()===-1?'Новый матч':'К текущему матчу',active()===-1?'setup()':"go('field')",'primary');
  html+='<div class="between section"><h2>События</h2>'+btn(g.end?ico('plus')+'Добавить':'Составы',''+(g.end?'extra()':'lineup()'),'quiet')+'</div>';
  html+='<div class="panel">'+(g.ev.map((e,i)=>{
-  const p=eventName(g,e),s=side(g,p),name=kinds[e.k];
+  const s=eventSide(g,e),name=e.k==='keeper'&&e.p==null?'Вратарь не указан':kinds[e.k];
   const text=(e.k==='goal'?'Гол · '+(e.a!=null?'пас '+nm(e.a):'без передачи'):e.k==='own'?'Автогол · очко команде «'+team[1-s]+'»':name);
-  return btn('<span class="time">'+tm(e.t)+'</span><span class="symbol '+color[s]+'">'+ico(({keeper:'save',own:'ball',goal:'ball'})[e.k]||e.k)+'</span><div class="grow"><b>'+nm(p)+'</b><small>'+text+'</small></div>'+ico('edit'),'modify('+i+')','item')
+  return btn('<span class="time">'+tm(e.t)+'</span><span class="symbol '+color[s]+'">'+ico(({keeper:'save',own:'ball',goal:'ball'})[e.k]||e.k)+'</span><div class="grow"><b>'+eventLabel(g,e)+'</b><small>'+text+'</small></div>'+ico('edit'),'modify('+i+')','item')
  }).reverse().join('')||'<div class="empty">Событий пока нет</div>')+'</div>';
  if(g.end)html+=btn('Составы','lineup()','secondary');
  return html
@@ -197,7 +220,41 @@ function lineup(){
  modal('Составы','<div class="grid">'+g.teams.map((list,s)=>'<div><h3 class="'+color[s]+'">'+team[s]+'</h3>'+byAttendance(list).map(p=>btn(nm(p)+(kg[s]===p?ico('save'):''),'profile('+p+')')).join('')+'</div>').join('')+'</div><p class="note">Перчаткой отмечены вратари '+(g.end?'на конец матча':'на поле')+'.</p>')
 }
 function historyView(){
- return pair('<h1>История</h1>',active()<0?btn(ico('plus')+'Новый матч','setup()','quiet'):'')+'<div class="section panel">'+db.games.map((g,i)=>btn('<div class="grow"><b>'+esc(g.place)+'</b><small>'+day(g.start)+' · '+clock(g.start)+(g.end?' — '+clock(g.end):' · В игре')+'</small></div><b style="font-size:22px"><span class="blue">'+tally(g).sc[0]+'</span> : <span class="red">'+tally(g).sc[1]+'</span></b>',"go('field',"+i+")",'item')).reverse().join('')+'</div><p class="note">Синие слева, красные справа</p>'
+ const rows=db.games.map((g,i)=>{
+  const {sc}=tally(g);
+  const title='<div class="grow"><b>'+esc(g.place)+'</b><small>'+day(g.start)+' · '+clock(g.start)+(g.end?' — '+clock(g.end):' · В игре')+'</small></div>';
+  const score='<b style="font-size:20px"><span class="blue">'+sc[0]+'</span> : <span class="red">'+sc[1]+'</span></b>';
+  return '<div class="history-row">'+btn(title+score,"go('field',"+i+")",'item')+
+   (admin?btn('Удалить','askDelete('+i+')','remove'):'')+'</div>'
+ }).reverse().join('');
+ return pair('<h1>История</h1>',active()<0?btn(ico('plus')+'Новый матч','setup()','quiet'):'')+
+  '<div class="section panel">'+(rows||'<div class="empty">Матчей пока нет</div>')+'</div>'+(rows?'<p class="note">Синие слева, красные справа</p>':'')
+}
+function askDelete(i){
+ const g=db.games[i];
+ if(!admin||!g)return;
+ const info='<h3 class="member-name">'+esc(g.place)+' · '+tally(g).sc.join(' : ')+'</h3><small>'+day(g.start)+' · '+clock(g.start)+(g.end?' — '+clock(g.end):' · Матч ещё идёт')+'</small>';
+ const cancel=btn('Отмена','closeDlg()','secondary');
+ modal('Удалить матч?',info+'<p>Шаг 1 из 2. '+(g.end?'Игра исчезнет из истории у всех.':'Текущая игра остановится и исчезнет из истории у всех.')+'</p>'+
+  cancel+'<button id="reviewDelete" class="danger">Продолжить</button>');
+ $('reviewDelete').onclick=()=>{
+  if(!admin||db.games[i]!==g)return closeDlg();
+  modal('Подтверди удаление',info+'<p>Шаг 2 из 2. Все события матча исчезнут. Статистика и рейтинги игроков пересчитаются. Отменить удаление в приложении нельзя.</p>'+
+   '<button id="confirmDelete" class="primary final-delete" disabled>Да, удалить матч</button>'+cancel);
+  const confirm=$('confirmDelete');
+  setTimeout(()=>{confirm.disabled=false},800);
+  confirm.onclick=()=>{
+   if(confirm.disabled||!admin||db.games[i]!==g||!$('dlg').open)return;
+   confirm.disabled=true;
+   protect(()=>{
+    if(db.games[i]!==g)return;
+    const previous=game();
+    db.games.splice(i,1);
+    gid=previous===g?(active()>=0?active():db.games.length-1):db.games.indexOf(previous);
+    closeDlg();persist(null,g);render()
+   })
+  }
+ }
 }
 function playersView(){
  const r=totals();
@@ -246,23 +303,40 @@ function chooseGrid(list,fn,selected){
 }
 function pickEvent(){
  const {k,t,p,i}=pending,g=game(),kg=keepAt(g,t,g.ev[i]);
- const list=k==='save'?kg.map(id=>[id]):k==='keeper'?g.teams.map((ps,s)=>ps.filter(x=>x!==kg[s])):g.teams;
- const title=({goal:'Кто забил?',own:'Кто забил?',save:'Кто отбил?',good:'Кого отметить?',keeper:'Кто встаёт в ворота?'})[k];
- modal(title,'<small>'+tm(t)+' · '+kinds[k]+'</small>'+chooseGrid(list,'picked',p))
+ const when='<small>'+tm(t)+' · '+kinds[k]+'</small>';
+ if(k==='save'){
+  const choices=kg.map((id,s)=>btn(team[s]+'<span>'+(id==null?'Сейв команды':nm(id))+'</span>',
+   id==null?'teamEvent('+s+')':'picked('+id+')','save-side '+color[s])).join('');
+  return modal('Кто отразил удар?',when+'<div class="grid">'+choices+'</div>')
+ }
+ if(k==='keeper'){
+  const stats=totals();
+  const columns=g.teams.map((ps,s)=>'<div><h3 class="'+color[s]+'">'+team[s]+'</h3>'+
+   (kg[s]!=null?btn('Не указывать','teamEvent('+s+')'):'')+
+   byAttendance(ps,stats).map(id=>id===kg[s]?'<div class="pick selected" style="padding:10px;text-align:center">'+ico('save')+' '+nm(id)+'</div>':btn(nm(id),'picked('+id+')')).join('')+'</div>');
+  return modal('Кто встаёт в ворота?',when+'<div class="grid">'+columns.join('')+'</div>')
+ }
+ modal(k==='good'?'Кого отметить?':'Кто забил?',when+chooseGrid(g.teams,'picked',p))
+}
+function teamEvent(s){
+ if(!['save','keeper'].includes(pending.k)||![0,1].includes(s))return;
+ pending.p=null;pending.s=s;commit(pending.k)
 }
 function picked(p){
  pending.p=p;pending.a=null;
- if(['goal','own'].includes(pending.k)){
-  modal(nm(p),'<small>'+tm(pending.t)+' · '+team[side(game(),p)]+'</small>'+btn('Гол','assist()','primary')+btn('Автогол',"commit('own')",'secondary')+btn('Выбрать другого','pickEvent()','quiet full'))
- }else commit(pending.k)
+ if(pending.k==='goal')assist();
+ else commit(pending.k)
 }
 function assist(){
- const {p}=pending;
- modal('Кто отдал пас?','<small>Гол · '+nm(p)+'</small>'+btn('Без передачи',"commit('goal')",'primary')+'<div class="grid">'+byAttendance(game().teams[side(game(),p)].filter(x=>x!==p)).map(x=>btn(nm(x),"commit('goal',"+x+")")).join('')+'</div>'+btn('Изменить автора','pickEvent()','quiet full'))
+ const {p,t}=pending,s=side(game(),p);
+ const options=byAttendance(game().teams[s].filter(x=>x!==p)).map(x=>btn(nm(x),"commit('goal',"+x+")")).join('');
+ modal('Гол','<small>'+tm(t)+' · '+team[s]+'</small>'+pair('<h3 class="grow">'+nm(p)+'</h3>',btn('Изменить автора','pickEvent()','quiet'))+
+  '<h3 class="section">Кто отдал пас?</h3>'+btn('Без передачи',"commit('goal')",'primary')+
+  '<div class="grid">'+options+'</div>',btn('Автогол',"commit('own')",'own-action'))
 }
 function update(){closeDlg();persist();render()}
 function commit(k,a=null){
- const {t,p,i}=pending,g=game();const e={k,t,p,a};if(i<0)g.ev.push(e);else g.ev[i]=e;
+ const {t,p,i}=pending,g=game();const e={k,t,p,a:k==='goal'?a:null};if(p==null)e.s=pending.s;if(i<0)g.ev.push(e);else g.ev[i]=e;
  g.ev.sort((a,b)=>a.t-b.t);update()
 }
 function timeInput(t){
@@ -274,7 +348,7 @@ function readTime(){
 }
 function modify(i){protect(()=>{
  const g=game(),e=g.ev[i];
- modal('Исправить событие','<p>'+kinds[e.k]+' · '+nm(eventName(g,e))+(e.a!=null?' · пас '+nm(e.a):'')+'</p>'+timeInput(e.t)+btn('Сохранить время','retime('+i+')','primary')+btn('Изменить событие','extra('+i+')','secondary')+btn('Удалить','removeEvent('+i+')','danger'))
+ modal('Исправить событие','<p>'+kinds[e.k]+' · '+eventLabel(g,e)+(e.a!=null?' · пас '+nm(e.a):'')+'</p>'+timeInput(e.t)+btn('Сохранить время','retime('+i+')','primary')+btn('Изменить событие','extra('+i+')','secondary')+btn('Удалить','removeEvent('+i+')','danger'))
 })}
 function retime(i){const t=readTime();if(t==null)return;const e=game().ev[i];pending={...e,t,i};commit(e.k,e.a)}
 function extra(i=-1){protect(()=>{
@@ -359,14 +433,21 @@ function balance(random=false){
   for(let i=ids.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}
   draft.teams=[ids.slice(0,n),ids.slice(n)]
  }
- draft.keep=draft.teams.map(t=>t.find(p=>db.players[p].role===1)??t[0]);draft.strength=strength;draft.mark=null;previewTeams()
+ draft.keep=draft.teams.map(autoKeeper);draft.manual=[false,false];draft.strength=strength;draft.mark=null;previewTeams()
+}
+const autoKeeper=t=>t.find(p=>db.players[p].role===1)??null;
+function setKeeper(s,value){
+ draft.keep[s]=value===''?null:Number(value);draft.manual[s]=true
 }
 function previewTeams(){
  const {teams,keep,strength}=draft;
- modal('Составы','<small>'+esc(draft.place)+' · '+teams.map(t=>strength(t).toFixed(1)).join(' / ')+' по силе</small><p>Выбери вратарей. Чтобы поменять двух игроков местами, нажми на их имена.</p><div class="grid">'+teams.map((ps,s)=>'<div><label for="gk'+s+'" class="'+color[s]+'">'+team[s]+' · вратарь</label><select id="gk'+s+'" onchange="draft.keep['+s+']=+this.value">'+byAttendance(ps).map(i=>'<option value="'+i+'" '+(keep[s]===i?'selected':'')+'>'+nm(i)+'</option>').join('')+'</select></div>').join('')+'</div>'+chooseGrid(teams,'swap',draft.mark)+btn('Переформировать','balance()','secondary')+btn('Случайно','balance(true)','secondary')+btn('Начать матч','startMatch()','primary')+btn('К участникам','chooseRoster()','quiet full'))
+ modal('Составы','<small>'+esc(draft.place)+' · '+teams.map(t=>strength(t).toFixed(1)).join(' / ')+' по силе</small><p>Вратарей можно указать позже. Чтобы поменять двух игроков местами, нажми на их имена.</p><div class="grid">'+teams.map((ps,s)=>'<div><label for="gk'+s+'" class="'+color[s]+'">'+team[s]+' · вратарь</label><select id="gk'+s+'" onchange="setKeeper('+s+',this.value)"><option value="">Не указан</option>'+byAttendance(ps).map(i=>'<option value="'+i+'" '+(keep[s]===i?'selected':'')+'>'+nm(i)+'</option>').join('')+'</select></div>').join('')+'</div>'+chooseGrid(teams,'swap',draft.mark)+btn('Переформировать','balance()','secondary')+btn('Случайно','balance(true)','secondary')+btn('Начать матч','startMatch()','primary')+btn('К участникам','chooseRoster()','quiet full'))
 }
 function swap(p){const d=draft,q=d.mark;if(q==null||q===p||side(d,p)===side(d,q)){d.mark=p===q?null:p;previewTeams();return}
- const replace=i=>i===q?p:i===p?q:i;d.teams=d.teams.map(t=>t.map(replace));d.keep=d.keep.map(replace);d.mark=null;previewTeams()
+ const replace=i=>i===q?p:i===p?q:i;d.teams=d.teams.map(t=>t.map(replace));d.keep=d.teams.map((t,s)=>{
+  if(d.manual[s]&&(d.keep[s]==null||t.includes(d.keep[s])))return d.keep[s];
+  d.manual[s]=false;return autoKeeper(t)
+ });d.mark=null;previewTeams()
 }
 function startMatch(){if(!admin||active()!==-1)return;db.games.push({place:draft.place.trim(),teams:draft.teams,keep:draft.keep,ev:[],start:Date.now(),end:0});gid=db.games.length-1;tab='field';update();window.scrollTo(0,0)}
 </script>

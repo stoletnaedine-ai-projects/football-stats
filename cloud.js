@@ -44,19 +44,21 @@ function encode(row,isPlayer){
  const record={id:row.id,revision:row.rev,operation_id:row.op};
  if(isPlayer)return {...record,display_name:row.name,position_code:row.role,initial_rating:row.base??DEFAULT_RATING};
  return {...record,venue:row.place,started_at:new Date(row.start).toISOString(),ended_at:row.end?new Date(row.end).toISOString():null,
- teams:row.teams.map(t=>t.map(id)),keepers:row.keep.map(id),
- events:row.ev.map(e=>({k:e.k,t:e.t,p:id(e.p),a:e.a==null?null:id(e.a)}))}
+ teams:row.teams.map(t=>t.map(id)),keepers:row.keep.map(p=>p==null?null:id(p)),
+ events:row.ev.map(e=>({k:e.k,t:e.t,...(e.p==null?{p:null,s:e.s}:{p:id(e.p)}),a:e.a==null?null:id(e.a)}))}
 }
 function decode(players,matches){
  const ids=new Map(players.map((p,i)=>[p.id,i]));
  function idx(id){if(!ids.has(id))throw Error('missing player');return ids.get(id)}
  const meta=r=>({id:r.id,op:r.operation_id,rev:r.revision});
  return {players:players.map(p=>({...meta(p),name:p.display_name,role:p.position_code,base:p.initial_rating??DEFAULT_RATING})),
- games:matches.map(g=>{
-  const teams=g.teams.map(t=>t.map(idx)),keep=g.keepers.map(idx);
-  if(!keep.every((p,i)=>teams[i].includes(p)))throw Error('keeper');
+ games:matches.filter(g=>!g.deleted_at).map(g=>{
+  const teams=g.teams.map(t=>t.map(idx)),keep=g.keepers.map(p=>p===null?null:idx(p));
+  if(!keep.every((p,i)=>p==null||teams[i].includes(p)))throw Error('keeper');
   const ev=g.events.map(e=>{
    if(!Object.hasOwn(kinds,e.k)||!Number.isSafeInteger(e.t)||e.t<0)throw Error('event');
+   if(e.p===null&&['save','keeper'].includes(e.k)&&[0,1].includes(e.s)&&e.a==null)
+    return {k:e.k,t:e.t,p:null,a:null,s:e.s};
    const p=idx(e.p),a=e.a==null?null:idx(e.a);
    if(!teams.some(t=>t.includes(p)&&(a==null||t.includes(a))))throw Error('roster');
    return {k:e.k,t:e.t,p,a}
@@ -64,14 +66,15 @@ function decode(players,matches){
   return {...meta(g),teams,keep,ev,place:g.venue,start:Date.parse(g.started_at),end:g.ended_at?Date.parse(g.ended_at):0}
  })}
 }
-async function persist(playerIndex=null){
+async function persist(playerIndex=null,removed=null){
  const isPlayer=playerIndex!==null;
- const r=isPlayer?db.players[playerIndex]:game();
+ const r=removed??(isPlayer?db.players[playerIndex]:game());
  r.id??=crypto.randomUUID();r.rev=(r.rev||0)+1;r.op=crypto.randomUUID();
- queue.push({table:isPlayer?'football_players':'football_matches',body:encode(r,isPlayer)});
+ const body=removed?{id:r.id,revision:r.rev,operation_id:r.op,deleted_at:new Date().toISOString()}:encode(r,isPlayer);
+ queue.push({table:isPlayer?'football_players':'football_matches',body});
  stamp++;await checkpoint();
  if(blocked)return notify('Ошибка хранения. Скачай копию.');
- notify('Сохранено на телефоне');sync()
+ notify(removed?'Матч удалён на телефоне':'Сохранено на телефоне');sync()
 }
 async function api(path,method='GET',body,bearer){
  const headers={apikey:apiKey,'Content-Type':'application/json'};
@@ -169,7 +172,7 @@ async function send({table,body}){
  }catch(e){if(e.code!==409)throw e}
  if(result?.[0]?.operation_id===body.operation_id)return;
  // Lost acknowledgement or concurrent change. Never blindly overwrite.
- const rows=await api(url+match+'&select=operation_id,revision');
+ const rows=await api(url+match+'&select=operation_id,revision','GET',undefined,session.access);
  if(rows[0]?.operation_id===body.operation_id)return;
  if(rows[0]?.revision===body.revision-1)throw Object.assign(Error('denied'),{code:403});
  conflict=true;throw Error('conflict')
