@@ -24,6 +24,17 @@ const context = vm.createContext({
 });
 vm.runInContext(app, context, {filename: 'index.html'});
 vm.runInContext(`
+function seed(){
+ const players='Лебедев И.|Орлов М.|Зайцев С.|Волков А.|Егоров П.|Попов Д.|Никитин А.|Карпов Ю.|Белов Р.|Соколов К.|Иванов М.|Жуков Л.|Новиков С.|Гусев В.|Крылов О.|Быков Е.'.split('|').map((name,i)=>({name,role:[1,2,2,3,3,4,4,5][i%8],base:[73,74,78,81,75,73,71,77,75,78,80,74,79,72,73,71][i]}));
+ const start=Date.now()-1154000,teams=[[0,1,2,3,4,5,6,7],[8,9,10,11,12,13,14,15]];
+ const game=(place,start,end,ev)=>({place,start,end,teams,keep:[0,8],ev:ev.map(([t,k,p,a=null])=>({t,k,p,a}))});
+ return {players,games:[game('Стадион «Маяк»',start-604800000,start-601200000,[[426,'goal',4,3],[833,'goal',13,14],[1092,'save',0],[1503,'good',9],[1596,'goal',5,1],[1763,'goal',10,12],[1980,'save',8],[2450,'goal',14],[2675,'good',2]]),game('Парк «Северный»',start,0,[[97,'save',0],[229,'goal',3,5],[420,'good',9],[586,'goal',12,10],[771,'save',8],[887,'good',2],[1032,'goal',6,4]])]};
+}
+
+function protect(fn){fn()}
+function persist(){}
+function setSyncLabel(){}
+db=seed();gid=1;
 const empty={goal:0,assist:0,save:0,good:0,own:0};
 for (const [k,v] of Object.entries({goal:4,assist:3,save:.5,good:2,own:-2}))assert.equal(points({...empty,[k]:1}),v);
 assert.equal(points({...empty,good:5}),6);

@@ -1,0 +1,6 @@
+{
+  "name": "football-stats",
+  "private": true,
+  "scripts": {"test": "node tests/match.cjs && node tests/sync.cjs"},
+  "devDependencies": {"fake-indexeddb": "6.2.4"}
+}

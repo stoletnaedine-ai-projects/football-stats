@@ -1,0 +1,226 @@
+'use strict';
+// Supabase publishable key only. Access to writes is decided by RLS.
+const endpoint='https://cmnjppsnjqqgfuefobdj.supabase.co', apiKey='sb_publishable_kgZbVKBm-e1TKfpiq36wnQ_CNMf72WW';
+const prefix='football-v1-'+new URL(endpoint).hostname;
+const authKey=prefix+'-auth';
+let storage,session,queue=[],syncing=false,busy=0,stamp=0,conflict=false,blocked=false;
+let lastCheck='',statusText='Загрузка…',ready=false,flush=Promise.resolve(),version=0;
+function setSyncLabel(s=statusText){
+ statusText=s;
+ const b=$('sync');
+ if(!b)return;
+ b.textContent=blocked?'Не удалось сохранить · Скачать копию':conflict?'Конфликт версий · Проверить':busy?'Сохраняем…':queue.length?('На телефоне · '+queue.length+' · '+s):s;
+ b.classList.toggle('warn',blocked||conflict||!!queue.length)
+}
+function openStorage(){
+ return new Promise((ok,no)=>{
+  const r=indexedDB.open(prefix,1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('state');
+  r.onerror=()=>no(r.error);
+  r.onsuccess=()=>{
+   storage=r.result;
+   const q=storage.transaction('state').objectStore('state').get('current');
+   q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)
+  }
+ })
+}
+function checkpoint(){
+ const copy=structuredClone({db,queue,lastCheck});busy++;setSyncLabel();
+ flush=flush.then(()=>new Promise((ok,no)=>{
+  if(!storage||blocked)return no();
+  const tx=storage.transaction('state','readwrite'),st=tx.objectStore('state');
+  const read=st.get('current');
+  read.onsuccess=()=>{
+   if((read.result?.version||0)!==version)return tx.abort();
+   st.put({...copy,version:version+1},'current')
+  };
+  tx.oncomplete=()=>{version++;ok()};
+  tx.onabort=()=>no(tx.error)
+ })).catch(()=>{blocked=true}).finally(()=>{busy--;setSyncLabel()});
+ return flush
+}
+function encode(row,isPlayer){
+ const id=n=>db.players[n].id;
+ const record={id:row.id,revision:row.rev,operation_id:row.op};
+ if(isPlayer)return {...record,display_name:row.name,position_code:row.role,initial_rating:row.base};
+ return {...record,venue:row.place,started_at:new Date(row.start).toISOString(),ended_at:row.end?new Date(row.end).toISOString():null,
+ teams:row.teams.map(t=>t.map(id)),keepers:row.keep.map(id),
+ events:row.ev.map(e=>({k:e.k,t:e.t,p:id(e.p),a:e.a==null?null:id(e.a)}))}
+}
+function decode(players,matches){
+ const ids=new Map(players.map((p,i)=>[p.id,i]));
+ function idx(id){if(!ids.has(id))throw Error('missing player');return ids.get(id)}
+ const meta=r=>({id:r.id,op:r.operation_id,rev:r.revision});
+ return {players:players.map(p=>({...meta(p),name:p.display_name,role:p.position_code,base:p.initial_rating})),
+ games:matches.map(g=>{
+  const teams=g.teams.map(t=>t.map(idx)),keep=g.keepers.map(idx);
+  if(!keep.every((p,i)=>teams[i].includes(p)))throw Error('keeper');
+  const ev=g.events.map(e=>{
+   if(!Object.hasOwn(kinds,e.k)||!Number.isSafeInteger(e.t)||e.t<0)throw Error('event');
+   const p=idx(e.p),a=e.a==null?null:idx(e.a);
+   if(!teams.some(t=>t.includes(p)&&(a==null||t.includes(a))))throw Error('roster');
+   return {k:e.k,t:e.t,p,a}
+  });
+  return {...meta(g),teams,keep,ev,place:g.venue,start:Date.parse(g.started_at),end:g.ended_at?Date.parse(g.ended_at):0}
+ })}
+}
+async function persist(isPlayer=false){
+ const r=isPlayer?db.players.at(-1):game();
+ r.id??=crypto.randomUUID();r.rev=(r.rev||0)+1;r.op=crypto.randomUUID();
+ queue.push({table:isPlayer?'football_players':'football_matches',body:encode(r,isPlayer)});
+ stamp++;await checkpoint();
+ if(blocked)return notify('Ошибка хранения. Скачай копию.');
+ notify('Сохранено на телефоне');sync()
+}
+async function api(path,method='GET',body,bearer){
+ const headers={apikey:apiKey,'Content-Type':'application/json'};
+ if(bearer)headers.Authorization='Bearer '+bearer;
+ if(path.startsWith('/rest/')&&method!=='GET')headers.Prefer='return=representation';
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),10500);
+ try{
+  const res=await fetch(endpoint+path,{method,headers,body:JSON.stringify(body),signal:ctl.signal,cache:'no-store'});
+  if(!res.ok)throw Object.assign(Error('request failed'),{code:res.status});
+  const data=await res.text();return data?JSON.parse(data):null
+ }finally{clearTimeout(timer)}
+}
+function saveSession(s){
+ session=s;admin=!!s;
+ try{if(s)localStorage.setItem(authKey,JSON.stringify(s));else localStorage.removeItem(authKey)}catch{}
+}
+async function loginRequest(data,refresh=false){
+ const old=session;
+ const token=await api('/auth/v1/token?grant_type='+(refresh?'refresh_token':'password'),'POST',data);
+ if(refresh&&session!==old)throw Error('session changed');
+ const next={access:token.access_token,refresh:token.refresh_token,until:Date.now()+token.expires_in*1000};
+ if(refresh)saveSession(next);
+ if(!await api('/rest/v1/rpc/football_can_edit','POST',{},next.access)){
+  if(refresh)saveSession(null);
+  throw Object.assign(Error('not editor'),{code:403})
+ }
+ if(refresh&&session!==next)throw Error('session changed');
+ saveSession(next)
+}
+function protect(fn){
+ if(blocked)return details();
+ if(admin)return fn();
+ let mail='';try{mail=localStorage.getItem(prefix+'-mail')||''}catch{}
+ modal('Вход ведущего','<form id="login"><label for="mail">Почта</label><input id="mail" type="email" autocomplete="username" required value="'+esc(mail)+'"><label for="pin">Пароль или PIN</label><input id="pin" type="password" autocomplete="current-password" required><p id="err" role="alert"></p><button class="primary">Войти</button></form><p class="note">Войди с интернетом до выезда на поле. Для просмотра вход не нужен.</p>');
+ const form=$('login');
+ form.onsubmit=async e=>{
+  e.preventDefault();const email=$('mail').value.trim(),button=form.querySelector('button');
+  if(button.disabled)return;button.disabled=true;button.textContent='Входим…';
+  try{
+   await loginRequest({email,password:$('pin').value});
+   try{localStorage.setItem(prefix+'-mail',email)}catch{}
+   if(form.isConnected&&$('dlg').open){closeDlg();render();fn()}else render();
+   sync()
+  }catch(err){
+   const el=form.querySelector('#err');
+   el.textContent=err.code===403?'У этого аккаунта нет прав ведущего.':err.code===429?'Слишком много попыток. Попробуй позже.':err.code===400?'Проверь почту и пароль.':'Нет связи с сервером. Повтори вход позже.';
+   button.disabled=false;button.textContent='Войти'
+  }
+ }
+}
+function lock(){
+ if(!admin)return protect(()=>{});
+ modal('Выйти на этом устройстве?',(queue.length?'<p>Изменения останутся в очереди до следующего входа.</p>':'')+btn('Выйти','signOut()','danger')+btn('Отмена','closeDlg()','secondary'))
+}
+function signOut(){
+ const previous=session;saveSession(null);closeDlg();render();
+ if(previous)api('/auth/v1/logout?scope=local','POST',undefined,previous.access).catch(()=>{});
+ if(queue.length)setSyncLabel('Нужен вход')
+}
+async function send({table,body}){
+ const url='/rest/v1/'+table,match='?id=eq.'+body.id;
+ let result;
+ try{
+  result=body.revision===1?await api(url,'POST',body,session.access):await api(url+match+'&revision=eq.'+(body.revision-1),'PATCH',body,session.access);
+ }catch(e){if(e.code!==409)throw e}
+ if(result?.[0]?.operation_id===body.operation_id)return;
+ // Lost acknowledgement or concurrent change. Never blindly overwrite.
+ const rows=await api(url+match+'&select=operation_id,revision');
+ if(rows[0]?.operation_id===body.operation_id)return;
+ if(rows[0]?.revision===body.revision-1)throw Object.assign(Error('denied'),{code:403});
+ conflict=true;throw Error('conflict')
+}
+async function readAll(table,sort){
+ const rows=[];
+ for(;;){
+  const page=await api('/rest/v1/'+table+'?select=*&order='+sort+'&limit=500&offset='+rows.length);
+  rows.push(...page);if(page.length<500)return rows
+ }
+}
+async function sync(){
+ if(syncing||blocked||conflict||!ready)return;
+ if(!navigator.onLine)return setSyncLabel('Нет сети');
+ syncing=true;setSyncLabel(queue.length?'Отправка…':'Обновляем…');
+ try{
+  while(queue.length){
+   await flush;if(blocked)return;
+   if(!session)return setSyncLabel('Нужен вход');
+   if(Date.now()>session.until-60000){
+    try{await loginRequest({refresh_token:session.refresh},true)}
+    catch(e){if(e.code===400)e.code=401;throw e}
+   }
+   const first=queue[0];await send(first);
+   queue.shift();await checkpoint()
+  }
+  const check=stamp;
+  if(!$('dlg').open){
+   const [ps,ms]=await Promise.all([readAll('football_players','id'),readAll('football_matches','started_at,id')]);
+   if(check===stamp&&!queue.length&&!$('dlg').open&&!document.querySelector('input:focus')){
+    const next=decode(ps,ms),previous=game()?.id;
+    const changed=JSON.stringify(db)!==JSON.stringify(next);
+    if(changed){
+     db=next;gid=db.games.findIndex(g=>g.id===previous);
+     if(gid<0||tab==='field'&&active()>=0&&game()?.end)gid=active()>=0?active():db.games.length-1;
+     render()
+    }
+    const first=!lastCheck;lastCheck=new Date().toISOString();
+    if(changed||first)await checkpoint()
+   }
+  }
+  setSyncLabel(queue.length?'В очереди':'Синхронизировано')
+ }catch(e){
+  if(e.code===401||e.code===403){saveSession(null);render();setSyncLabel('Нужен вход')}
+  else setSyncLabel(e.code?'Ошибка '+e.code+' · Повторить':'Нет связи · Повторить')
+ }finally{syncing=false;if(queue.length&&statusText==='В очереди')sync()}
+}
+function details(){
+ const msg=blocked?'Не удалось обновить хранилище. Возможно, матч открыт во второй вкладке. Скачай копию перед перезагрузкой.':conflict?'На другом устройстве матч уже изменён. Отправка остановлена. Сохрани копию для сверки перед выбором версии.':'Ожидают отправки: '+queue.length+'. '+(lastCheck?'Последнее обновление в '+clock(Date.parse(lastCheck))+'.':'');
+ modal('Данные на телефоне','<p>'+msg+'</p><p id="swinfo"></p>'+
+  (!blocked&&!conflict?btn(queue.length&&!admin?'Войти':'Обновить',queue.length&&!admin?'lock()':'closeDlg();sync()','primary'):'')+
+  btn('Скачать копию JSON','backup()','secondary')+(conflict?btn('Взять версию сервера','resolveConflict()','danger'):''));
+ $('swinfo').textContent=navigator.serviceWorker?.controller?'Интерфейс доступен без сети на этом устройстве.':'Для первого запуска без сети открой приложение с интернетом и дождись загрузки.'
+}
+function backup(){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({db,queue})],{type:'application/json'}));
+ a.download='football-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+function resolveConflict(){
+ modal('Заменить конфликтующую запись?','<p>Локальные правки этой записи сохранятся отдельной копией на устройстве. В игру попадёт версия сервера.</p>'+btn('Подтвердить','useRemote()','danger')+btn('Назад','details()','secondary'))
+}
+async function useRemote(){
+ if(!conflict||!queue.length||syncing)return;
+ try{
+  const id=queue[0].body.id;
+  const tx=storage.transaction('state','readwrite');
+  tx.objectStore('state').put({db,queue},'backup-'+Date.now());
+  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=no});
+  queue=queue.filter(x=>x.body.id!==id);stamp++;await checkpoint();
+  conflict=false;closeDlg();sync()
+ }catch{notify('Не удалось создать копию. Правки на месте.')}
+}
+async function boot(){
+ try{
+  const saved=await openStorage();
+  if(saved){({db,queue,lastCheck,version}=saved)}
+  try{session=JSON.parse(localStorage.getItem(authKey));admin=!!session?.refresh}catch{}
+  gid=active()>=0?active():db.games.length-1;ready=true
+ }catch{blocked=true}
+ render();setSyncLabel();sync();
+ window.addEventListener('online',sync);window.addEventListener('offline',()=>setSyncLabel('Нет сети'));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+ setInterval(()=>{if(!document.hidden)sync()},30000);
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
+}

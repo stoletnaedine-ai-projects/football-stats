@@ -2,7 +2,12 @@
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Свои · 7×7</title>
+<link rel="manifest" href="./app.webmanifest"><meta name="theme-color" content="#063c2c">
+<link rel="icon" href="./icon.svg">
 <style>
+#sync{margin:auto;min-height:32px;color:#186045;font-size:14px;padding:4px 12px}
+#sync.warn{background:#ffebb9;color:#734400}
+
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--ink:#112b25;--green:#006245;--mint:#d6ff66;--sub:#577069;--line:#dce6e1;--blue:#2267eb;--red:#db3c4d;--bg:#f3f6f4}
 body,button,input,select{font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--ink);margin:0}
@@ -56,7 +61,7 @@ input[type=checkbox]{width:21px;height:21px;accent-color:var(--green);flex-shrin
 @media(max-width:365px){main{padding-inline:10px}.hero{padding-inline:9px}.item{padding:11px 9px;gap:7px}.actions button,.sheet .grid button{font-size:14px}.team{font-size:14px}.nums{gap:4px}.brand{font-size:21px}}
 @media(min-width:650px){nav{border-radius:20px 20px 0 0}dialog{inset:0;margin:auto}.sheet{border-radius:24px}}
 </style></head>
-<body><header id="head"></header><main id="root"></main><nav id="nav"></nav><dialog id="dlg"><div class="sheet" id="sheet"></div></dialog><div role="status" id="toast"></div>
+<body><header id="head"></header><button id="sync" onclick="details()">Загрузка…</button><main id="root"></main><nav id="nav"></nav><dialog id="dlg"><div class="sheet" id="sheet"></div></dialog><div role="status" id="toast"></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -80,29 +85,12 @@ const pad=n=>String(n).padStart(2,'0'), tm=n=>pad(Math.floor(n/60))+':'+pad(n%60
 const clock=t=>new Date(t).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}),day=t=>new Date(t).toLocaleDateString('ru',{day:'numeric',month:'long'});
 const team=['Синие','Красные'],color=['blue','red'],roles=['Без позиции','Вратарь','Защитник','Полузащитник','Нападающий','Универсал'];
 const kinds={goal:'Гол',own:'Автогол',save:'Сейв',good:'Полезное действие',keeper:'Смена вратаря'};
-const key='svoi-demo-v1';
-function seed(){
- const players='Лебедев И.|Орлов М.|Зайцев С.|Волков А.|Егоров П.|Попов Д.|Никитин А.|Карпов Ю.|Белов Р.|Соколов К.|Иванов М.|Жуков Л.|Новиков С.|Гусев В.|Крылов О.|Быков Е.'.split('|').map((name,i)=>({name,role:[1,2,2,3,3,4,4,5][i%8],base:[73,74,78,81,75,73,71,77,75,78,80,74,79,72,73,71][i]}));
- const start=Date.now()-1154000,teams=[[0,1,2,3,4,5,6,7],[8,9,10,11,12,13,14,15]];
- const game=(place,start,end,ev)=>({place,start,end,teams,keep:[0,8],ev:ev.map(([t,k,p,a=null])=>({t,k,p,a}))});
- return {players,games:[game('Стадион «Маяк»',start-604800000,start-601200000,[[426,'goal',4,3],[833,'goal',13,14],[1092,'save',0],[1503,'good',9],[1596,'goal',5,1],[1763,'goal',10,12],[1980,'save',8],[2450,'goal',14],[2675,'good',2]]),game('Парк «Северный»',start,0,[[97,'save',0],[229,'goal',3,5],[420,'good',9],[586,'goal',12,10],[771,'save',8],[887,'good',2],[1032,'goal',6,4]])]};
-}
-let db,local=true,admin=false,tab='field',gid,token;
-try{db=JSON.parse(localStorage.getItem(key))||seed()}catch{local=false;db=seed()}
-gid=db.games.length-1;
-function persist(){try{localStorage.setItem(key,JSON.stringify(db));local=true}catch{local=false}}
-persist();
+let db={players:[],games:[]},admin=false,tab='field',gid=-1,token;
 const game=()=>db.games[gid], nm=p=>esc(db.players[p]?.name), side=(g,p)=>g.teams[0].includes(p)?0:1;
 const seconds=g=>Math.max(0,Math.floor(((g.end||Date.now())-g.start)/1000));
 function notify(s){clearTimeout(token);$('toast').textContent=s;token=setTimeout(()=>$('toast').textContent='',2300)}
 function modal(title,body){$('sheet').innerHTML=pair('<h2>'+title+'</h2>','<button aria-label="Закрыть" onclick="closeDlg()">'+ico('close')+'</button>')+body;if(!$('dlg').open)$('dlg').showModal();$('sheet').scrollTop=0}
 function closeDlg(){$('dlg').close()}
-function protect(fn){
- if(admin)return fn();
- modal('Вход по PIN','<p>Для проверки введи <b>1234</b>. Это демонстрационный код, он действует только в этом макете.</p><form id="login"><input type="password" id="pin" inputmode="numeric" placeholder="PIN-код" aria-label="PIN-код" maxlength="4" required><p id="err"></p><button class="primary">Войти</button></form>');
- $('login').onsubmit=e=>{e.preventDefault();if($('pin').value!=='1234'){$('err').textContent='Неверный PIN';return}admin=true;closeDlg();render();fn()};$('pin').focus()
-}
-function lock(){if(admin){admin=false;render();notify('Открыт просмотр')}else protect(()=>{})}
 function keepAt(g,t,skip=null){let a=g.keep.slice();for(const e of g.ev)if(e!==skip&&e.t<=t&&e.k==='keeper')a[side(g,e.p)]=e.p;return a}
 function tally(g){
  let sc=[0,0],stats={},kg=g.keep.slice();for(const p of g.teams.flat())stats[p]={goal:0,own:0,assist:0,save:0,good:0,gk:0,against:0};
@@ -141,12 +129,14 @@ const rate=x=>x==null?'—':Math.round(x);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'Свои <span class="tag">Демо · 7×7</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'Свои <span class="tag">7×7</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
- $('root').innerHTML=(local?'':'<p role="alert">Хранилище недоступно. Данные исчезнут при закрытии.</p>')+({field:matchView,people:playersView,games:historyView}[tab])()+'<div class="note">'+(local?'Демо · данные только на этом устройстве':'Демо · без сохранения')+'</div>';
+ $('root').innerHTML=({field:matchView,people:playersView,games:historyView}[tab])();
+ setSyncLabel();
+
 }
 const active=()=>db.games.findIndex(g=>!g.end);
-function tick(){if($('tick')&&tab==='field')$('tick').textContent=tm(seconds(game()))}
+function tick(){if(game()&&$('tick')&&tab==='field')$('tick').textContent=tm(seconds(game()))}
 setInterval(tick,500);
 function eventName(g,e){
  if(e.k!=='save')return e.p;
@@ -155,6 +145,8 @@ function eventName(g,e){
  return id
 }
 function matchView(){
+ if(!game())return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Матчей пока нет</div></div><div class="section"><h2>Первая игра</h2><p>Добавь игроков, выбери площадку и раздели участников на две команды.</p></div>'+btn(ico('plus')+'Добавить игрока','addPlayer()','primary')+btn('Новый матч','setup()','secondary');
+
  const g=game(),{sc,kg}=tally(g);
  const actions=Object.entries({goal:'Гол',save:'Сейв',good:'Полезное<br>действие'}).map(([k,v])=>btn(ico(k)+v,"begin('"+k+"')")).join('');
  const shirt=s=>'<div class="team">'+ico('shirt',color[s]) +team[s]+'</div>';
@@ -192,7 +184,7 @@ function ratingInfo(p){modal('Рейтинг от 1 до 99','<p>Гол +4, па
 function addPlayer(fromSetup=false){protect(()=>{
  modal('Новый игрок','<form id="newplayer"><label for="name">Фамилия и инициал</label><input id="name" required placeholder="Смирнов А." maxlength="35"><label for="pos">Позиция</label><select id="pos">'+roles.map((v,i)=>'<option value="'+i+'">'+v+'</option>').join('')+'</select><label for="base">Стартовый рейтинг · по желанию</label><input id="base" inputmode="numeric" type="number" min="1" max="99" placeholder="От 1 до 99"><button class="primary">Добавить</button></form>');
  $('newplayer').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim();if(!name)return;$('name').setCustomValidity('');if(db.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){$('name').setCustomValidity('Уточни имя, чтобы различать игроков');$('name').reportValidity();$('name').oninput=()=>$('name').setCustomValidity('');return}
- db.players.push({name,role:+$('pos').value,base:$('base').value?+$('base').value:null});closeDlg();persist();render();if(fromSetup){draft.ids.add(db.players.length-1);chooseRoster()}}
+ db.players.push({name,role:+$('pos').value,base:$('base').value?+$('base').value:null});closeDlg();persist(true);render();if(fromSetup){draft.ids.add(db.players.length-1);chooseRoster()}}
 })}
 let pending;
 function begin(k,t=seconds(game()),i=-1){
@@ -217,7 +209,7 @@ function assist(){
  const {p}=pending;
  modal('Кто отдал пас?','<small>Гол · '+nm(p)+'</small>'+btn('Без передачи',"commit('goal')",'primary')+'<div class="grid">'+game().teams[side(game(),p)].filter(x=>x!==p).map(x=>btn(nm(x),"commit('goal',"+x+")")).join('')+'</div>'+btn('Изменить автора','pickEvent()','quiet full'))
 }
-function update(){closeDlg();persist();render();notify(local?'Сохранено на устройстве':'Данные только в памяти')}
+function update(){closeDlg();persist();render()}
 function commit(k,a=null){
  const {t,p,i}=pending,g=game();const e={k,t,p,a};if(i<0)g.ev.push(e);else g.ev[i]=e;
  g.ev.sort((a,b)=>a.t-b.t);update()
@@ -286,5 +278,6 @@ function swap(p){const d=draft,q=d.mark;if(q==null||q===p||side(d,p)===side(d,q)
  const replace=i=>i===q?p:i===p?q:i;d.teams=d.teams.map(t=>t.map(replace));d.keep=d.keep.map(replace);d.mark=null;previewTeams()
 }
 function startMatch(){if(!admin||active()!==-1)return;db.games.push({place:draft.place.trim(),teams:draft.teams,keep:draft.keep,ev:[],start:Date.now(),end:0});gid=db.games.length-1;tab='field';update();window.scrollTo(0,0)}
-render();
-</script></body></html>
+</script>
+<script src="./cloud.js"></script>
+<script>boot()</script></body></html>
