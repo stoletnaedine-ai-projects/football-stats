@@ -1,9 +1,16 @@
 const prefix='football-stats-shell-';
-const cacheName=prefix+'v4';
+const cacheName=prefix+'v5';
 const shell=['./','./index.html','./cloud.js','./icon.svg','./app.webmanifest'];
-self.addEventListener('install',event=>event.waitUntil(
- caches.open(cacheName).then(cache=>cache.addAll(shell.map(s=>new Request(new URL(s,self.registration.scope),{cache:'reload'}))))
-));
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(cacheName);
+ await Promise.all(shell.map(async path=>{
+  const u=new URL(path,self.registration.scope);
+  const r=await fetch(u.href+'?fs-release='+cacheName,{cache:'no-store'});
+  if(!r.ok||r.redirected)throw Error('Missing local asset');
+  await cache.put(u,r);
+ }));
+ await self.skipWaiting()
+})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==cacheName)await caches.delete(key);
  await self.clients.claim()

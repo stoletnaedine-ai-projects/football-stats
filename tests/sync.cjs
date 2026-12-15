@@ -66,6 +66,23 @@ vm.runInContext(`
  game().ev.push({k:'save',p:0,t:7,a:null});await persist();
  remote.football_matches[0]={...remote.football_matches[0],revision:3,operation_id:crypto.randomUUID()};
  navigator.onLine=true;await sync();assert.equal(conflict,true);assert.equal(queue.length,1);
- console.log('Offline saves, retry, duplicate prevention, revision conflict: PASS')
+ console.log('Offline saves, retry, duplicate prevention, revision conflict: PASS');
+ conflict=false;
+ const browserAPI=api;
+ const testSecret='test-session-only';
+ api=async(path,method,body)=>{
+  assert.equal(path,'/functions/v1/football-pin');
+  assert.equal(method,'POST');
+  if(body.action==='login')return {token:testSecret,expires:new Date(Date.now()+3600000).toISOString()};
+  assert.equal(body.credential,testSecret);
+  assert.equal(body.action,'football_matches');
+  return {operation_id:body.payload.operation_id}
+ };
+ await enterPin('mock');
+ assert(admin&&session.pinSession===testSecret);
+ await send(queue[0]);session.until=Date.now()-1;expirePin();
+ assert(!admin&&!session);assert.equal(queue.length,1);
+ api=browserAPI;
+ console.log('PIN routing, expiry and pending queue PASS')
 })()
 `,context).catch(e=>{console.error(e);process.exitCode=1});

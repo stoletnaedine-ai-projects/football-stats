@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Обновление FS</title>
+<style>body{background:#063c2c;color:white;font:18px/1.5 system-ui;margin:0;padding:16vh 8vw}main{max-width:420px;margin:auto}h1{font-size:40px;color:#d6ff66}a{color:#d6ff66;display:inline-block;padding:10px 0}</style></head>
+<body><main><h1>FS</h1><p id="status" role="status">Обновляем приложение…</p><p>Данные матчей и вход на этом устройстве сохранятся.</p><a href="./">Открыть FS</a></main>
+<script>
+(async()=>{
+ try{
+  if('serviceWorker' in navigator){
+   const reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+   await reg.update();
+   const w=reg.installing||reg.waiting||reg.active;
+   if(w&&w.state!=='activated')await new Promise((ok,no)=>{
+    const timer=setTimeout(no,25000);
+    function done(){if(w.state==='activated'){clearTimeout(timer);ok()}else if(w.state==='redundant'){clearTimeout(timer);no()}}
+    w.addEventListener('statechange',done);done()
+   })
+  }
+  location.replace('./?fs='+Date.now())
+ }catch{document.getElementById('status').textContent='Не удалось обновить приложение. Проверь интернет и открой ссылку ещё раз.'}
+})();
+</script></body></html>

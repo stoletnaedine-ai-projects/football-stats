@@ -101,24 +101,46 @@ async function loginRequest(data,refresh=false){
  if(refresh&&session!==next)throw Error('session changed');
  saveSession(next)
 }
-function protect(fn){
+const pinRequest=(action,credential,payload)=>api('/functions/v1/football-pin','POST',{action,credential,payload});
+async function enterPin(code){
+ const grant=await pinRequest('login',code);
+ if(!grant?.token||!(Date.parse(grant.expires)>Date.now()))throw Error('invalid session');
+ saveSession({pinSession:grant.token,until:Date.parse(grant.expires)})
+}
+function expirePin(){
+ if(session?.pinSession&&Date.now()>=session.until){
+  saveSession(null);
+  if($('dlg').open)closeDlg();
+  render();if(queue.length)setSyncLabel('Нужен вход')
+ }
+}
+function protect(fn,useEmail=false){
  if(blocked)return details();
+ expirePin();
  if(admin)return fn();
  let mail='';try{mail=localStorage.getItem(prefix+'-mail')||''}catch{}
- modal('Вход ведущего','<form id="login"><label for="mail">Почта</label><input id="mail" type="email" autocomplete="username" required value="'+esc(mail)+'"><label for="pin">Пароль или PIN</label><input id="pin" type="password" autocomplete="current-password" required><p id="err" role="alert"></p><button class="primary">Войти</button></form><p class="note">Войди с интернетом до выезда на поле. Для просмотра вход не нужен.</p>');
- const form=$('login');
+ const fields=useEmail?
+ '<label for="mail">Почта</label><input id="mail" type="email" autocomplete="username" required value="'+esc(mail)+'"><label for="pin">Пароль</label><input id="pin" type="password" autocomplete="current-password" required>':
+ '<label for="pin">PIN ведущего</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" minlength="4" required autocomplete="off" placeholder="4 цифры" style="text-align:center;font-size:23px;padding:13px">';
+ modal('Вход ведущего','<form id="login">'+fields+'<p id="err" role="alert"></p><button class="primary" type="submit">Войти</button></form><button class="quiet full" id="switchLogin">'+(useEmail?'Войти по PIN':'Войти по почте')+'</button><p class="note">Войди с интернетом до выезда на поле. Для просмотра вход не нужен.</p>');
+ const form=$('login'),other=$('switchLogin');
+ other.onclick=()=>protect(fn,!useEmail);
+ $('pin').focus();
  form.onsubmit=async e=>{
-  e.preventDefault();const email=$('mail').value.trim(),button=form.querySelector('button');
-  if(button.disabled)return;button.disabled=true;button.textContent='Входим…';
+  e.preventDefault();const button=form.querySelector('button');
+  if(button.disabled)return;button.disabled=other.disabled=true;button.textContent='Входим…';
+  const email=useEmail?$('mail').value.trim():'',value=$('pin').value;$('pin').value='';
   try{
-   await loginRequest({email,password:$('pin').value});
-   try{localStorage.setItem(prefix+'-mail',email)}catch{}
+   if(useEmail){
+    await loginRequest({email,password:value});
+    try{localStorage.setItem(prefix+'-mail',email)}catch{}
+   }else await enterPin(value);
    if(form.isConnected&&$('dlg').open){closeDlg();render();fn()}else render();
    sync()
   }catch(err){
    const el=form.querySelector('#err');
-   el.textContent=err.code===403?'У этого аккаунта нет прав ведущего.':err.code===429?'Слишком много попыток. Попробуй позже.':err.code===400?'Проверь почту и пароль.':'Нет связи с сервером. Повтори вход позже.';
-   button.disabled=false;button.textContent='Войти'
+   el.textContent=err.code===403?'У этого аккаунта нет прав ведущего.':err.code===429?(useEmail?'Повтори вход позже.':'Слишком много попыток. Подожди 15 минут или войди по почте.'):err.code===400||err.code===401?(useEmail?'Проверь почту и пароль.':'Неверный PIN.'):err.code>=500?'Сервис входа временно недоступен.':'Нет связи с сервером. Повтори вход позже.';
+   button.disabled=other.disabled=false;button.textContent='Войти'
   }
  }
 }
@@ -128,10 +150,18 @@ function lock(){
 }
 function signOut(){
  const previous=session;saveSession(null);closeDlg();render();
- if(previous)api('/auth/v1/logout?scope=local','POST',undefined,previous.access).catch(()=>{});
+ if(previous?.pinSession)pinRequest('logout',previous.pinSession).catch(()=>{});
+ else if(previous)api('/auth/v1/logout?scope=local','POST',undefined,previous.access).catch(()=>{});
  if(queue.length)setSyncLabel('Нужен вход')
 }
 async function send({table,body}){
+ if(session?.pinSession){
+  try{
+   const result=await pinRequest(table,session.pinSession,body);
+   if(result?.operation_id!==body.operation_id)throw Error('missing receipt');
+   return
+  }catch(e){if(e.code===409)conflict=true;throw e}
+ }
  const url='/rest/v1/'+table,match='?id=eq.'+body.id;
  let result;
  try{
@@ -159,7 +189,7 @@ async function sync(){
   while(queue.length){
    await flush;if(blocked)return;
    if(!session)return setSyncLabel('Нужен вход');
-   if(Date.now()>session.until-60000){
+   if(!session.pinSession&&Date.now()>session.until-60000){
     try{await loginRequest({refresh_token:session.refresh},true)}
     catch(e){if(e.code===400)e.code=401;throw e}
    }
@@ -216,12 +246,17 @@ async function boot(){
  try{
   const saved=await openStorage();
   if(saved){({db,queue,lastCheck,version}=saved)}
-  try{session=JSON.parse(localStorage.getItem(authKey));admin=!!session?.refresh}catch{}
+  try{session=JSON.parse(localStorage.getItem(authKey));admin=!!(session?.refresh||(session?.pinSession&&session.until>Date.now()));if(!admin)session=null}catch{}
   gid=active()>=0?active():db.games.length-1;ready=true
  }catch{blocked=true}
  render();setSyncLabel();sync();
  window.addEventListener('online',sync);window.addEventListener('offline',()=>setSyncLabel('Нет сети'));
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
- setInterval(()=>{if(!document.hidden)sync()},30000);
- if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){expirePin();sync()}});
+ setInterval(()=>{if(!document.hidden){expirePin();sync()}},30000);
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+  reg.update().catch(()=>{});
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+   if(!queue.length&&!busy&&!$('dlg').open&&active()<0)notify('Приложение обновлено. Открой страницу заново.')
+  })
+ }).catch(()=>{})
 }

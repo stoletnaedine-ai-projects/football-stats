@@ -73,7 +73,12 @@ input[type=checkbox]{width:21px;height:21px;accent-color:var(--green);flex-shrin
 #selectWarn:not(:empty){display:block;color:#9c2538;margin-bottom:6px}
 #place{margin-top:8px}
 #place[hidden]{display:none}
-#venueChoice{font-weight:550}
+#venueChoice{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#venueChoice button{flex:1 0 auto;max-width:100%;overflow-wrap:anywhere;border:1px solid #cedbd4;background:#fff;padding:9px 10px;font-size:15px}
+#venueChoice button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
+#venueChoice button:last-child{flex-basis:100%;color:var(--green)}
+#venueChoice button:last-child[aria-pressed=true]{color:white}
+#upgrade{font-size:14px;display:block;margin:20px auto;text-align:center;color:#47675e}
 </style></head>
 <body><header id="head"></header><button id="sync" onclick="details()">Загрузка…</button><main id="root"></main><nav id="nav"></nav><dialog id="dlg"><div class="sheet" id="sheet"></div></dialog><div role="status" id="toast"></div>
 <script>
@@ -152,9 +157,9 @@ const rate=x=>Math.round(x??DEFAULT_RATING);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v5</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
- $('root').innerHTML=({field:matchView,people:playersView,games:historyView}[tab])();
+ $('root').innerHTML=({field:matchView,people:playersView,games:historyView}[tab])()+'<a id="upgrade" href="./update.html">Проверить обновления</a>';
  setSyncLabel();
 
 }
@@ -202,7 +207,7 @@ function filterList(v){let found=0;for(let b of $('roster').children){let ok=b.q
 function profile(p){
  let x=totals()[p],m={'Матчи':x.played,'Победы':x.w,'Ничьи':x.d,'Поражения':x.l,'Голы':x.goal,'Ассисты':x.assist,'Гол + пас':x.goal+x.assist,'Автоголы':x.own,'Полезные действия':x.good,'Доля побед':x.played?Math.round(x.w/x.played*100)+'%':'—'};
  if(x.gk){m['Сейвы']=x.save;m['Пропущено']=x.against}
- modal('Карточка игрока','<div class="hero"><div class="pitch"></div>'+pair('<div><h2>'+nm(p)+'</h2><span>'+roles[db.players[p].role]+'</span></div>','<b style="color:var(--mint);font-size:40px">'+rate(x.rate)+'</b>')+'</div>'+(admin?btn(ico('edit')+'Изменить позицию','editPosition('+p+')','secondary'):'')+'<div class="grid">'+Object.entries(m).map(([k,v])=>'<div class="stat"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div><p class="note">Учитываются завершённые матчи.</p>'+btn('Как считается рейтинг','ratingInfo('+p+')','secondary'))
+ modal('Карточка игрока','<div class="hero"><div class="pitch"></div>'+pair('<div><h2>'+nm(p)+'</h2><span>'+roles[db.players[p].role]+'</span></div>','<b style="color:var(--mint);font-size:40px">'+rate(x.rate)+'</b>')+'</div>'+(admin?btn(ico('edit')+'Изменить позицию','editPosition('+p+')','primary'):btn(ico('lock')+'Войти как ведущий','protect(()=>profile('+p+'))','quiet full'))+'<div class="grid">'+Object.entries(m).map(([k,v])=>'<div class="stat"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div><p class="note">Учитываются завершённые матчи.</p>'+btn('Как считается рейтинг','ratingInfo('+p+')','secondary'))
 }
 function positionOptions(role){
  return roles.map((v,i)=>'<option value="'+i+'" '+(i===role?'selected':'')+'>'+v+'</option>').join('')
@@ -296,19 +301,19 @@ function venueOptions(){
  }
  return [...names.values()]
 }
-function changeVenue(value){
- const custom=value==='custom';
- const input=$('place');
+function changeVenue(index){
+ const custom=index===-1,input=$('place');
  input.hidden=!custom;
- draft.place=custom?input.value:(value===''?'':venueOptions()[Number(value)]);
+ draft.place=custom?input.value:venueOptions()[index];
+ for(const button of $('venueChoice').children)button.setAttribute('aria-pressed',String(Number(button.value)===index));
  if(custom)input.focus()
 }
 function chooseRoster(){
  const {ids,place}=draft,options=venueOptions(),selected=options.findIndex(s=>normal(s)===normal(place));
  const custom=!!place&&selected<0;
  const stats=totals(),ordered=byAttendance(db.players.keys(),stats);
- const optionsHTML=options.map((v,i)=>'<option value="'+i+'" '+(selected===i?'selected':'')+'>'+esc(v)+'</option>').join('');
- const venueHTML='<label for="venueChoice">Площадка</label><select id="venueChoice" onchange="changeVenue(this.value)"><option value="">Выбери площадку</option>'+optionsHTML+'<option value="custom" '+(custom?'selected':'')+'>＋ Своя площадка</option></select>'+
+ const optionsHTML=options.map((v,i)=>'<button value="'+i+'" aria-pressed="'+(selected===i)+'" onclick="changeVenue('+i+')">'+esc(v)+'</button>').join('');
+ const venueHTML='<h3>Площадка</h3><div id="venueChoice" role="group" aria-label="Площадка">'+optionsHTML+'<button value="-1" aria-pressed="'+custom+'" onclick="changeVenue(-1)">＋ Своя площадка</button></div>'+
  '<input id="place" aria-label="Своя площадка" placeholder="Название площадки" maxlength="60" '+(custom?'':'hidden')+' value="'+(custom?esc(place):'')+'" oninput="draft.place=this.value">';
  const rows=ordered.map(i=>'<label class="item member"><input type="checkbox" '+(ids.has(i)?'checked':'')+' onchange="mark('+i+',this)"><span class="member-name grow">'+nm(i)+'</span><small>Игр · '+stats[i].played+'</small></label>').join('');
  modal('Новый матч',venueHTML+pair('<h3 id="count">Участники · '+ids.size+'</h3>',btn(ico('plus')+'Игрок','addPlayer(true)','quiet'))+
