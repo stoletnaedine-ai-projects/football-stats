@@ -1,4 +1,4 @@
-# Свои · Футбол 7×7
+# FS · Футбол 7×7
 
 [Открыть приложение](https://stoletnaedine-ai-projects.github.io/football-stats/) · [ТЗ и расчёт рейтинга](SPEC.md)
 

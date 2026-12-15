@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Свои · 7×7</title>
+<title>FS</title><meta name="apple-mobile-web-app-title" content="FS"><meta name="application-name" content="FS">
 <link rel="manifest" href="./app.webmanifest"><meta name="theme-color" content="#063c2c">
 <link rel="icon" href="./icon.svg">
 <style>
@@ -129,7 +129,7 @@ const rate=x=>x==null?'—':Math.round(x);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'Свои <span class="tag">7×7</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
  $('root').innerHTML=({field:matchView,people:playersView,games:historyView}[tab])();
  setSyncLabel();
