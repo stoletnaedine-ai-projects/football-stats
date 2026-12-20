@@ -1,5 +1,5 @@
 const prefix='football-stats-shell-';
-const cacheName=prefix+'v11';
+const cacheName=prefix+'v12';
 const shell=['./','./index.html','./cloud.js','./icon.svg','./app.webmanifest'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName);

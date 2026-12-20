@@ -182,5 +182,17 @@ vm.runInContext(`
  assert.equal(remote.football_matches.length,1);assert.equal(remote.football_matches[0].draft_manual,null);
  assert(!prepared);assert.equal(active(),0);assert.equal(game().id,draftId);
  console.log('Desktop to PIN device, offline draft, reordered player IDs, saved swaps, keepers and single delayed start PASS')
+ const memory=new Map();
+ globalThis.sessionStorage={setItem:(k,v)=>memory.set(k,v),getItem:k=>memory.get(k),removeItem:k=>memory.delete(k)};
+ let reloads=0;window.location={replace:()=>reloads++};
+ navigator.onLine=false;await updateApp();assert.equal(reloads,0);
+ navigator.onLine=true;
+ navigator.serviceWorker={register:async()=>({active:{state:'activated'},update:async()=>{}})};
+ for(const screen of ['people','games','field']){
+  tab=screen;render();assert($('head').innerHTML.includes('updateApp()'));
+  await updateApp();tab='other';restoreScreen();assert.equal(tab,screen)
+ }
+ assert.equal(reloads,3);assert.equal(game().id,draftId);
+ console.log('Update from three tabs, offline guard and return to match PASS')
 })()
 `,context).catch(e=>{console.error(e);process.exitCode=1});

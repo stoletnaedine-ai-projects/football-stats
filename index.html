@@ -19,9 +19,9 @@ svg{width:21px;height:21px;flex-shrink:0;vertical-align:middle}
 h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-1px}h2{font-size:21px;letter-spacing:-.6px}h3{font-size:17px}
 p{color:var(--sub);margin:8px 0 15px}small,.sub{color:var(--sub);font-size:14px;font-weight:450;display:block}
 header,main,nav,.sheet{width:min(100%,560px);margin:auto}header,.row,.item,.between,nav,.center{display:flex;align-items:center;gap:10px}
-header,.between{justify-content:space-between}header{padding:10px 18px 4px}main{padding:10px 16px calc(113px + env(safe-area-inset-bottom))}
+header,.between{justify-content:space-between}header{position:sticky;top:0;background:var(--bg);z-index:2;padding:10px 18px 4px}main{padding:10px 16px calc(113px + env(safe-area-inset-bottom))}
 .brand{font-size:24px;letter-spacing:-1px;font-weight:900}.brand svg{background:#063c2c;color:var(--mint);padding:5px;border-radius:11px;width:36px;height:36px}
-.tag{font-size:13px;font-weight:650;color:var(--sub);letter-spacing:0;border:1px solid #cfddd6;border-radius:20px;padding:3px 8px}
+.tag span{font-size:19px;color:var(--green)}.tag{white-space:nowrap;min-height:44px;font-size:13px;font-weight:650;color:var(--sub);letter-spacing:0;border:1px solid #cfddd6;border-radius:20px;padding:3px 8px}
 .quiet{font-size:14px;color:var(--green);padding:6px;gap:5px}.quiet svg{width:17px}
 .hero{background:radial-gradient(ellipse at 50% 140%,#138350,transparent 71%),linear-gradient(120deg,#0b4634,#052f25);color:#fff;border-radius:24px;overflow:hidden;padding:18px 14px;position:relative;isolation:isolate}
 .hero:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 10%,#ffffff04 10% 20%);z-index:-1}
@@ -78,7 +78,6 @@ input[type=checkbox]{width:21px;height:21px;accent-color:var(--green);flex-shrin
 #venueChoice button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
 #venueChoice button:last-child{flex-basis:100%;color:var(--green)}
 #venueChoice button:last-child[aria-pressed=true]{color:white}
-#upgrade{font-size:14px;display:block;margin:20px auto;text-align:center;color:#47675e}
 .own-action,.final-delete{background:#bd2438;color:#fff}
 .own-action{flex:none;padding-inline:14px}
 .history-row{display:flex;align-items:center;border-bottom:1px solid var(--line);padding-right:7px}
@@ -182,9 +181,9 @@ const rate=x=>Math.round(x??DEFAULT_RATING);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v11</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <button type="button" class="tag" onclick="updateApp()" title="Обновить FS" aria-label="Обновить FS, версия 12">7×7 · v12 <span aria-hidden="true">↻</span></button></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
- $('root').innerHTML=(tab==='field'?draftPanel():'')+({field:matchView,people:playersView,games:historyView}[tab])()+'<a id="upgrade" href="./update.html">Проверить обновления</a>';
+ $('root').innerHTML=(tab==='field'?draftPanel():'')+({field:matchView,people:playersView,games:historyView}[tab])();
  setSyncLabel();
 
 }

@@ -277,12 +277,51 @@ async function useRemote(){
   conflict=false;closeDlg();sync()
  }catch{notify('Не удалось создать копию. Правки на месте.')}
 }
+let updating=false;
+async function updateApp(){
+ if(updating)return;
+ if(!navigator.onLine)return notify('Для обновления нужен интернет');
+ if(blocked)return details();
+ updating=true;notify('Проверяем обновления…');
+ try{
+  if('serviceWorker' in navigator){
+   const reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+   await reg.update();
+   const worker=reg.installing||reg.waiting||reg.active;
+   if(!worker)throw Error('No worker');
+   if(worker.state!=='activated')await new Promise((ok,no)=>{
+    const timer=setTimeout(()=>finish(no),25000);
+    function finish(fn){clearTimeout(timer);worker.removeEventListener('statechange',check);fn()}
+    function check(){
+     if(worker.state==='activated')finish(ok);
+     else if(worker.state==='redundant')finish(no)
+    }
+    worker.addEventListener('statechange',check);check()
+   })
+  }
+  await flush;
+  if(blocked||busy||$('dlg').open)return notify('Обнови после завершения текущего действия');
+  try{sessionStorage.setItem(prefix+'-return',JSON.stringify({tab,id:game()?.id}))}catch{}
+  window.location.replace('./?fs='+Date.now())
+ }catch{notify('Не удалось обновить FS. Проверь интернет')}
+ finally{updating=false}
+}
+function restoreScreen(){
+ try{
+  const key=prefix+'-return',s=JSON.parse(sessionStorage.getItem(key));
+  sessionStorage.removeItem(key);
+  if(!s||!['field','people','games'].includes(s.tab))return;
+  tab=s.tab;
+  const i=db.games.findIndex(g=>g.id===s.id);
+  if(i>=0)gid=i
+ }catch{}
+}
 async function boot(){
  try{
   const saved=await openStorage();
   if(saved){({db,queue,lastCheck,version,prepared=null}=saved)}
   try{session=JSON.parse(localStorage.getItem(authKey));admin=!!(session?.refresh||(session?.pinSession&&session.until>Date.now()));if(!admin)session=null}catch{}
-  gid=active()>=0?active():db.games.length-1;ready=true
+  gid=active()>=0?active():db.games.length-1;restoreScreen();ready=true
  }catch{blocked=true}
  render();setSyncLabel();sync();
  window.addEventListener('online',sync);window.addEventListener('offline',()=>setSyncLabel('Нет сети'));
