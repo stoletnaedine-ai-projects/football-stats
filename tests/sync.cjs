@@ -15,12 +15,12 @@ vm.runInContext(`
  await boot();
  assert(ready);assert.equal(db.players.length,0);
  admin=true;session={access:'test',until:Date.now()+1000000};
- for(const n of ['A','B']){
+ for(const n of ['Первый Игрок','Второй Игрок']){
   db.players.push({name:n,base:null,role:0});await persist(db.players.length-1)
  }
  db.games.push({start:Date.now(),end:0,place:'Field',keep:[0,1],teams:[[0],[1]],ev:[]});gid=0;
  await persist();
- game().ev.push({k:'goal',t:0,p:0,a:null});await persist();
+ game().ev.push({k:'goal',t:0,p:0,a:null});game().end=Date.now();await persist();
  assert.equal(queue.length,4);
  const saved=await openStorage();assert.equal(saved.queue.length,4);assert.equal(saved.db.games[0].ev.length,1);
  let lost=true;
@@ -62,6 +62,39 @@ vm.runInContext(`
  assert.equal(queue.length,0);assert.equal(remote.football_players[0].position_code,2);
  assert.equal(remote.football_players[1].position_code,0);
  console.log('Editor-only position change, offline persistence and sync PASS');
+ // A rename keeps the same UUID and never edits a match or creates a new player.
+ navigator.onLine=false;tab='people';admin=false;
+ assert(!playersView().includes('class="rename"'));
+ editName(0);assert(!$('dlg').open);
+ admin=true;assert(playersView().includes('class="rename"'));
+ const input=$('renameInput'),submit=()=>$('renameForm').onsubmit({preventDefault(){}});
+ input.setCustomValidity=err=>{input.error=err};input.reportValidity=()=>{};
+ $('playerSearch').value='Первый';
+ $('roster').children=[{style:{},querySelector(){return {textContent:db.players[0].name}}}];
+ editName(0);
+ assert($('sheet').innerHTML.includes('value="Первый Игрок"'));
+ input.value='  Один  ';submit();assert(input.error);assert.equal(queue.length,0);
+ input.value='второй   ИГРОК';submit();assert(input.error);assert.equal(queue.length,0);
+ input.value=' Первый   Игрок ';submit();assert.equal(queue.length,0);assert(!$('dlg').open);
+ editName(0);input.value='  Новый   Двойное  Имя ';submit();await flush;
+ assert.equal($('playerSearch').value,'Новый Двойное Имя');
+ assert.equal(db.players[0].name,'Новый Двойное Имя');
+ assert.equal(db.players[0].role,2);assert.equal(db.players.length,2);
+ assert.equal(queue.length,1);assert.equal(queue[0].body.id,originalID);
+ assert.equal(queue[0].body.display_name,db.players[0].name);
+ assert.equal(queue[0].body.revision,3);assert.equal(JSON.stringify(game()),oldGame);
+ assert.equal((await openStorage()).db.players[0].name,'Новый Двойное Имя');
+ assert(matchView().includes('Новый Двойное Имя'));
+ assert.equal(totals()[0].rate,oldRating);assert.equal(totals()[0].goal,1);
+ navigator.onLine=true;await sync();assert.equal(queue.length,0);
+ assert.equal(remote.football_players[0].display_name,'Новый Двойное Имя');
+ assert.equal(remote.football_players[0].id,originalID);
+ assert.equal(JSON.stringify(game()),oldGame);
+ profile(0);assert($('sheet').innerHTML.includes('Изменить имя'));
+ navigator.onLine=false;editName(0,true);input.value='Новый <Имя>';submit();await flush;
+ assert($('sheet').innerHTML.includes('Карточка игрока'));
+ assert(!$('sheet').innerHTML.includes('<Имя>'));closeDlg();navigator.onLine=true;await sync();
+ tab='field';console.log('Name edit from list and profile, validation, history and offline sync PASS');
  const fixture={teams:[[0],[1]],keep:[null,1],ev:[{k:'save',p:null,s:0,a:null,t:2}],start:Date.now(),end:Date.now()+5000,place:'Field'};
  db.games.push(fixture);gid=1;
  navigator.onLine=false;await persist();
