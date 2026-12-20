@@ -25,7 +25,7 @@ function openStorage(){
  })
 }
 function checkpoint(){
- const copy=structuredClone({db,queue,lastCheck});busy++;setSyncLabel();
+ const copy=structuredClone({db,queue,lastCheck,prepared});busy++;setSyncLabel();
  flush=flush.then(()=>new Promise((ok,no)=>{
   if(!storage||blocked)return no();
   const tx=storage.transaction('state','readwrite'),st=tx.objectStore('state');
@@ -248,7 +248,7 @@ async function useRemote(){
 async function boot(){
  try{
   const saved=await openStorage();
-  if(saved){({db,queue,lastCheck,version}=saved)}
+  if(saved){({db,queue,lastCheck,version,prepared=null}=saved)}
   try{session=JSON.parse(localStorage.getItem(authKey));admin=!!(session?.refresh||(session?.pinSession&&session.until>Date.now()));if(!admin)session=null}catch{}
   gid=active()>=0?active():db.games.length-1;ready=true
  }catch{blocked=true}

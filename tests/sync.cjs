@@ -8,7 +8,7 @@ const app=html.match(/<script>([\s\S]+?)<\/script>/)[1];
 const cloud=fs.readFileSync(__dirname+'/../cloud.js','utf8');
 const nodes={};
 const doc={getElementById(id){return nodes[id]??={classList:{toggle(){}},style:{},close(){this.open=false},showModal(){this.open=true},focus(){}}},querySelector(){return null},addEventListener(){}};
-const context=vm.createContext({console,assert,crypto,URL,document:doc,navigator:{onLine:false},window:{addEventListener(){}},localStorage:{getItem(){},setItem(){}},structuredClone,indexedDB,setInterval(){},setTimeout(){},clearTimeout(){}});
+const context=vm.createContext({console,assert,crypto,URL,document:doc,navigator:{onLine:false},window:{scrollTo(){},addEventListener(){}},localStorage:{getItem(){},setItem(){}},structuredClone,indexedDB,setInterval(){},setTimeout(){},clearTimeout(){}});
 vm.runInContext(app+'\n'+cloud,context);
 vm.runInContext(`
 (async()=>{
@@ -143,5 +143,20 @@ vm.runInContext(`
  assert(!admin&&!session);assert.equal(queue.length,1);
  api=browserAPI;
  console.log('PIN routing, expiry and pending queue PASS')
+ navigator.onLine=false;admin=true;queue=[];db.games=[];gid=-1;
+ draft={place:'МШК',ids:new Set([0,1]),teams:null};
+ balance();setKeeper(0,'0');saveDraft();await flush;
+ assert.equal(queue.length,0);assert.equal(db.games.length,0);
+ prepared=(await openStorage()).prepared;db.players.reverse();
+ assert(draftPanel().includes('Открыть составы'));
+ setup();assert.equal(draft.keep[0],1);assert.equal(draft.teams[0][0],1);
+ swap(1);swap(0);setKeeper(1,'1');saveDraft();await flush;
+ prepared=(await openStorage()).prepared;setup();assert.equal(draft.teams[1][0],1);
+ assert.equal(draft.keep[1],1);assert.equal(queue.length,0);
+ const now=Date.now();startMatch();startMatch();await flush;
+ assert(game().start>=now);assert.equal(game().place,'МШК');
+ assert.equal(db.games.length,1);assert.equal(queue.length,1);
+ assert.equal((await openStorage()).prepared,null);
+ console.log('Offline draft, reordered player IDs, saved swaps, keepers and single delayed start PASS')
 })()
 `,context).catch(e=>{console.error(e);process.exitCode=1});
