@@ -95,6 +95,17 @@ vm.runInContext(`
  assert($('sheet').innerHTML.includes('Карточка игрока'));
  assert(!$('sheet').innerHTML.includes('<Имя>'));closeDlg();navigator.onLine=true;await sync();
  tab='field';console.log('Name edit from list and profile, validation, history and offline sync PASS');
+ navigator.onLine=false;admin=false;profile(0);assert(!$('sheet').innerHTML.includes('Удалить игрока'));closeDlg();
+ admin=true;askRemovePlayer(0);$('reviewPlayer').onclick();assert(!db.players[0].archived);closeDlg();
+ askRemovePlayer(0);$('reviewPlayer').onclick();$('removePlayer').disabled=false;$('removePlayer').onclick();await flush;
+ assert(!rosterIds().includes(0));assert(!playersView().includes(nm(0)));
+ assert((await openStorage()).db.players[0].archived);
+ assert.equal(JSON.stringify(game()),oldGame);assert.equal(totals()[0].rate,oldRating);
+ navigator.onLine=true;await sync();assert(remote.football_players[0].archived);
+ navigator.onLine=false;restorePlayer(0);await flush;navigator.onLine=true;await sync();
+ assert(rosterIds().includes(0));assert(!remote.football_players[0].archived);
+ assert.equal(db.players[0].id,originalID);assert.equal(totals()[0].goal,1);
+ console.log('Offline archive, cancellation, restore, history and rating PASS');
  const fixture={teams:[[0],[1]],keep:[null,1],ev:[{k:'save',p:null,s:0,a:null,t:2}],start:Date.now(),end:Date.now()+5000,place:'Field'};
  db.games.push(fixture);gid=1;
  navigator.onLine=false;await persist();

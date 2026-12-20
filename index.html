@@ -182,7 +182,7 @@ const rate=x=>Math.round(x??DEFAULT_RATING);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v8</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v9</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
  $('root').innerHTML=({field:matchView,people:playersView,games:historyView}[tab])()+'<a id="upgrade" href="./update.html">Проверить обновления</a>';
  setSyncLabel();
@@ -202,7 +202,7 @@ function eventLabel(g,e){
  return p==null?team[eventSide(g,e)]:nm(p)
 }
 function matchView(){
- if(!game()&&db.players.length)return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Игроков в списке · '+db.players.length+'</div></div><div class="section"><h2>Первая игра</h2><p>Выбери площадку и отметь тех, кто сегодня играет.</p></div>'+btn(ico('plus')+'Новый матч','setup()','primary')+btn('Все игроки', "go('people')",'secondary');
+ if(!game()&&rosterIds().length)return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Игроков в списке · '+rosterIds().length+'</div></div><div class="section"><h2>Первая игра</h2><p>Выбери площадку и отметь тех, кто сегодня играет.</p></div>'+btn(ico('plus')+'Новый матч','setup()','primary')+btn('Все игроки', "go('people')",'secondary');
  if(!game())return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Матчей пока нет</div></div><div class="section"><h2>Первая игра</h2><p>Добавь игроков, выбери площадку и раздели участников на две команды.</p></div>'+btn(ico('plus')+'Добавить игрока','addPlayer()','primary')+btn('Новый матч','setup()','secondary');
 
  const g=game(),{sc,saves}=tally(g);
@@ -262,15 +262,47 @@ function askDelete(i){
   }
  }
 }
+const rosterIds=(archived=false)=>db.players.map((_,i)=>i).filter(i=>!!db.players[i].archived===archived);
+function archivedPlayers(){
+ if(!admin)return;
+ modal('Удалённые игроки',rosterIds(true).sort(nameOrder).map(p=>btn(nm(p)+' · Восстановить','restorePlayer('+p+')','pick')).join(''))
+}
+function restorePlayer(p){
+ if(!admin||!db.players[p]?.archived)return;
+ protect(()=>{db.players[p].archived=false;persist(p);closeDlg();render()})
+}
+function askRemovePlayer(p){
+ const player=db.players[p];
+ if(!admin||!player||player.archived)return;
+ const title='<h3 class="member-name">'+nm(p)+'</h3>';
+ modal('Удалить игрока?',title+'<p>Шаг 1 из 2. Игрок исчезнет из списка и выбора на новые матчи.</p>'+
+  btn('Отмена','closeDlg()','secondary')+'<button id="reviewPlayer" class="danger">Продолжить</button>');
+ $('reviewPlayer').onclick=()=>{
+  if(!admin||db.players[p]!==player)return closeDlg();
+  modal('Подтверди удаление',title+'<p>Шаг 2 из 2. Составы начатых и прошлых матчей, события и рейтинги сохранятся. Игрока можно восстановить.</p>'+
+   '<button id="removePlayer" class="primary final-delete" disabled>Да, удалить игрока</button>'+btn('Отмена','closeDlg()','secondary'));
+  const confirm=$('removePlayer');
+  setTimeout(()=>{confirm.disabled=false},800);
+  confirm.onclick=()=>{
+   if(!admin||confirm.disabled||!$('dlg').open||db.players[p]!==player||player.archived)return;
+   confirm.disabled=true;
+   protect(()=>{
+    if(db.players[p]!==player)return;
+    player.archived=true;persist(p);closeDlg();render()
+   })
+  }
+ }
+}
 function playersView(){
  const r=totals();
- const rows=db.players.map((_,i)=>i).sort(nameOrder).map(p=>{
+ const rows=rosterIds().sort(nameOrder).map(p=>{
   const card=btn('<span class="rate">'+rate(r[p].rate)+'</span><div class="grow"><b>'+nm(p)+'</b><small id="position-'+p+'">'+roles[db.players[p].role]+'</small></div><small>Игр · '+r[p].played+'</small>','profile('+p+')','item');
   const edit=admin?'<button type="button" class="rename" aria-label="Изменить имя игрока '+nm(p)+'" title="Изменить имя" onclick="editName('+p+')">'+ico('edit')+'</button>':'';
   return '<div class="player-row">'+card+edit+'</div>'
  }).join('');
  return pair('<h1>Игроки</h1>',btn(ico('plus')+'Добавить','addPlayer()','quiet'))+
-  '<input id="playerSearch" style="margin:15px 0" type="search" aria-label="Фамилия или имя" placeholder="Фамилия или имя" oninput="filterList(this.value)"><div class="panel" id="roster">'+rows+'</div><div id="noResult" class="empty" hidden>Никого не нашли</div>'
+  '<input id="playerSearch" style="margin:15px 0" type="search" aria-label="Фамилия или имя" placeholder="Фамилия или имя" oninput="filterList(this.value)"><div class="panel" id="roster">'+rows+'</div><div id="noResult" class="empty" hidden>Никого не нашли</div>'+
+  (admin&&rosterIds(true).length?btn('Удалённые игроки · '+rosterIds(true).length,'archivedPlayers()','secondary'):'')
 }
 function filterList(v){
  const query=normal(v);let found=0;
@@ -282,9 +314,10 @@ function filterList(v){
 }
 function playerName(input,except=-1){
  const name=tidy(input.value);
+ const duplicate=db.players.find((player,i)=>i!==except&&normal(player.name)===normal(name));
  const error=!name.includes(' ')?'Укажи фамилию и имя через пробел':
   name.length>60?'Максимум 60 символов':
-  db.players.some((player,i)=>i!==except&&normal(player.name)===normal(name))?'Такой игрок уже есть. Уточни имя.':'';
+  duplicate?.archived?'Игрок удалён. Восстанови его в разделе «Удалённые игроки».':duplicate?'Такой игрок уже есть. Уточни имя.':'';
  input.setCustomValidity(error);
  if(error){input.oninput=()=>input.setCustomValidity('');input.reportValidity();return null}
  return name
@@ -322,7 +355,9 @@ function editName(p,fromProfile=false){
 function profile(p){
  let x=totals()[p],m={'Матчи':x.played,'Победы':x.w,'Ничьи':x.d,'Поражения':x.l,'Голы':x.goal,'Ассисты':x.assist,'Гол + пас':x.goal+x.assist,'Автоголы':x.own,'Полезные действия':x.good,'Доля побед':x.played?Math.round(x.w/x.played*100)+'%':'—'};
  if(x.gk){m['Сейвы']=x.save;m['Пропущено']=x.against}
- modal('Карточка игрока','<div class="hero"><div class="pitch"></div>'+pair('<div><h2>'+nm(p)+'</h2><span>'+roles[db.players[p].role]+'</span></div>','<b style="color:var(--mint);font-size:40px">'+rate(x.rate)+'</b>')+'</div>'+(admin?btn(ico('edit')+'Изменить позицию','editPosition('+p+')','primary')+btn(ico('edit')+'Изменить имя','editName('+p+',true)','secondary'):btn(ico('lock')+'Войти как ведущий','protect(()=>profile('+p+'))','quiet full'))+'<div class="grid">'+Object.entries(m).map(([k,v])=>'<div class="stat"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div><p class="note">Учитываются завершённые матчи.</p>'+btn('Как считается рейтинг','ratingInfo('+p+')','secondary'))
+ modal('Карточка игрока','<div class="hero"><div class="pitch"></div>'+pair('<div><h2>'+nm(p)+'</h2><span>'+roles[db.players[p].role]+'</span></div>','<b style="color:var(--mint);font-size:40px">'+rate(x.rate)+'</b>')+'</div>'+(admin?btn(ico('edit')+'Изменить позицию','editPosition('+p+')','primary')+btn(ico('edit')+'Изменить имя','editName('+p+',true)','secondary'):btn(ico('lock')+'Войти как ведущий','protect(()=>profile('+p+'))','quiet full'))+'<div class="grid">'+Object.entries(m).map(([k,v])=>'<div class="stat"><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div><p class="note">Учитываются завершённые матчи.</p>'+btn('Как считается рейтинг','ratingInfo('+p+')','secondary')+
+  (admin?(db.players[p].archived?btn('Восстановить игрока','restorePlayer('+p+')','secondary'):btn('Удалить игрока','askRemovePlayer('+p+')','danger')):''))
+
 }
 function positionOptions(role){
  return roles.map((v,i)=>'<option value="'+i+'" '+(i===role?'selected':'')+'>'+v+'</option>').join('')
@@ -443,7 +478,7 @@ function changeVenue(index){
 function chooseRoster(){
  const {ids,place}=draft,options=venueOptions(),selected=options.findIndex(s=>normal(s)===normal(place));
  const custom=!!place&&selected<0;
- const stats=totals(),ordered=byAttendance(db.players.keys(),stats);
+ const stats=totals(),ordered=byAttendance(rosterIds(),stats);
  const optionsHTML=options.map((v,i)=>'<button value="'+i+'" aria-pressed="'+(selected===i)+'" onclick="changeVenue('+i+')">'+esc(v)+'</button>').join('');
  const venueHTML='<h3>Площадка</h3><div id="venueChoice" role="group" aria-label="Площадка">'+optionsHTML+'<button value="-1" aria-pressed="'+custom+'" onclick="changeVenue(-1)">＋ Своя площадка</button></div>'+
  '<input id="place" aria-label="Своя площадка" placeholder="Название площадки" maxlength="60" '+(custom?'':'hidden')+' value="'+(custom?esc(place):'')+'" oninput="draft.place=this.value">';
