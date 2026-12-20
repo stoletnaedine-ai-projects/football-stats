@@ -182,7 +182,7 @@ const rate=x=>Math.round(x??DEFAULT_RATING);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v10</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <span class="tag">7×7 · v11</span></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
  $('root').innerHTML=(tab==='field'?draftPanel():'')+({field:matchView,people:playersView,games:historyView}[tab])()+'<a id="upgrade" href="./update.html">Проверить обновления</a>';
  setSyncLabel();
@@ -202,7 +202,7 @@ function eventLabel(g,e){
  return p==null?team[eventSide(g,e)]:nm(p)
 }
 function matchView(){
- if(!game()&&prepared)return btn('Все игроки', "go('people')",'secondary');
+ if(!game()&&admin&&prepared)return btn('Все игроки', "go('people')",'secondary');
  if(!game()&&rosterIds().length)return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Игроков в списке · '+rosterIds().length+'</div></div><div class="section"><h2>Первая игра</h2><p>Выбери площадку и отметь тех, кто сегодня играет.</p></div>'+btn(ico('plus')+'Новый матч','setup()','primary')+btn('Все игроки', "go('people')",'secondary');
  if(!game())return '<div class="hero"><div class="pitch"></div><div class="center" style="padding:18px 0">'+ico('shirt','blue')+' <h2>Синие и красные</h2> '+ico('shirt','red')+'</div><div class="meta">Матчей пока нет</div></div><div class="section"><h2>Первая игра</h2><p>Добавь игроков, выбери площадку и раздели участников на две команды.</p></div>'+btn(ico('plus')+'Добавить игрока','addPlayer()','primary')+btn('Новый матч','setup()','secondary');
 
@@ -212,7 +212,7 @@ function matchView(){
  const title=g.end?'Матч завершён':'<i class="dot"></i><span id="tick">'+tm(seconds(g))+'</span>';
  let html='<div class="hero"><div class="pitch"></div><div class="center"><div class="timer">'+title+'</div></div><div class="score">'+shirt(0)+'<div class="nums">'+sc[0]+'<span>:</span>'+sc[1]+'</div>'+shirt(1)+'</div><div class="meta">'+esc(g.place)+' · '+day(g.start)+'<br>'+clock(g.start)+(g.end?' — '+clock(g.end):' · Идёт матч')+'</div></div>';
  if(!g.end)html+='<div class="actions">'+actions+'</div>'+pair(btn('Сменить вратаря',"begin('keeper')",'quiet'),btn(ico('stop')+'Завершить матч','finish()','quiet'));
- else if(!prepared||active()!==-1)html+=btn(active()===-1?'Новый матч':'К текущему матчу',active()===-1?'setup()':"go('field')",'primary');
+ else if(!admin||!prepared||active()!==-1)html+=btn(active()===-1?'Новый матч':'К текущему матчу',active()===-1?'setup()':"go('field')",'primary');
  html+='<div class="between section"><h2>События</h2>'+btn(g.end?ico('plus')+'Добавить':'Составы',''+(g.end?'extra()':'lineup()'),'quiet')+'</div>';
  html+='<div class="panel">'+(g.ev.map((e,i)=>{
   const s=eventSide(g,e),name=e.k==='keeper'&&e.p==null?'Вратарь не указан':kinds[e.k];
@@ -234,7 +234,7 @@ function historyView(){
   return '<div class="history-row">'+btn(title+score,"go('field',"+i+")",'item')+
    (admin?btn('Удалить','askDelete('+i+')','remove'):'')+'</div>'
  }).reverse().join('');
- return pair('<h1>История</h1>',active()<0?btn(ico('plus')+(prepared?'Черновик':'Новый матч'),'setup()','quiet'):'')+
+ return pair('<h1>История</h1>',active()<0?btn(ico('plus')+(admin&&prepared?'Черновик':'Новый матч'),'setup()','quiet'):'')+
   '<div class="section panel">'+(rows||'<div class="empty">Матчей пока нет</div>')+'</div>'+(rows?'<p class="note">Синие слева, красные справа</p>':'')
 }
 function askDelete(i){
@@ -459,20 +459,21 @@ function finish(){protect(()=>{
 
 let draft,prepared=null;
 function draftPanel(){
- if(!prepared||active()!==-1)return '';
- return '<div class="stat" style="margin-bottom:16px"><small>Черновик на этом устройстве</small><h2>'+esc(prepared.place)+' · '+prepared.teams.flat().length+' игроков</h2>'+
+ if(!admin||!prepared||active()!==-1)return '';
+ return '<div class="stat" style="margin-bottom:16px"><small>Предстоящий матч</small><h2>'+esc(prepared.place)+' · '+prepared.teams.flat().length+' игроков</h2>'+
  btn('Открыть составы','setup()','primary')+
  (admin?btn('Удалить черновик','discardDraft()','quiet full'):'')+'</div>'
 }
 function discardDraft(){
  if(!admin||!prepared)return;
- modal('Удалить черновик?','<p>Сохранённые составы исчезнут с этого устройства.</p>'+btn('Удалить черновик','clearDraft()','danger')+btn('Отмена','closeDlg()','secondary'))
+ modal('Удалить черновик?','<p>Сохранённые составы исчезнут на всех устройствах.</p>'+btn('Удалить черновик','clearDraft()','danger')+btn('Отмена','closeDlg()','secondary'))
 }
 function clearDraft(){
  if(!admin||!prepared)return;
- prepared=null;draft=null;checkpoint();closeDlg();render()
+ const previous=prepared;prepared=null;draft=null;if(previous.id)queueDraft(previous,true);else checkpoint();closeDlg();render()
 }
-function setup(){protect(()=>{
+function setup(){protect(openSetup)}
+function openSetup(){
  if(active()!==-1)return go('field',active());
  draft={ids:new Set(),place:'',teams:null};
  if(!prepared)return chooseRoster();
@@ -487,15 +488,15 @@ function setup(){protect(()=>{
  Object.assign(draft,{teams,keep:prepared.keep.map(id=>indices.get(id)??null),manual:[...prepared.manual],mark:null,
   strength:t=>avg(t.map(p=>stats[p].rate))});
  previewTeams()
-})}
+}
 function saveDraft(){
  if(!admin||!draft?.teams||active()!==-1)return;
  protect(()=>{
   const id=p=>db.players[p].id;
-  prepared={place:draft.place,teams:draft.teams.map(t=>t.map(id)),keep:draft.keep.map(p=>p==null?null:id(p)),manual:[...draft.manual]};
+  prepared={id:prepared?.id,rev:prepared?.rev,place:draft.place,teams:draft.teams.map(t=>t.map(id)),keep:draft.keep.map(p=>p==null?null:id(p)),manual:[...draft.manual]};
   draft=null;tab='field';gid=db.games.length-1;
   closeDlg();render();window.scrollTo(0,0);
-  checkpoint().then(()=>{if(!blocked)notify('Составы сохранены на этом устройстве')})
+  queueDraft(prepared)
  })
 }
 const venues=['МШК','Искандер','Физра'];
@@ -574,7 +575,7 @@ function setKeeper(s,value){
 }
 function previewTeams(){
  const {teams,keep,strength}=draft;
- modal('Составы','<small>'+esc(draft.place)+' · '+teams.map(t=>strength(t).toFixed(1)).join(' / ')+' по силе</small><p>Вратарей можно указать позже. Чтобы поменять двух игроков местами, нажми на их имена.</p><div class="grid">'+teams.map((ps,s)=>'<div><label for="gk'+s+'" class="'+color[s]+'">'+team[s]+' · вратарь</label><select id="gk'+s+'" onchange="setKeeper('+s+',this.value)"><option value="">Не указан</option>'+byAttendance(ps).map(i=>'<option value="'+i+'" '+(keep[s]===i?'selected':'')+'>'+nm(i)+'</option>').join('')+'</select></div>').join('')+'</div>'+chooseGrid(teams,'swap',draft.mark)+btn('Переформировать','balance()','secondary')+btn('Случайно','balance(true)','secondary')+btn(prepared?'Сохранить изменения':'Сохранить на потом','saveDraft()','secondary')+'<small class="note">Черновик останется на этом устройстве. Таймер начнётся только при старте.</small>'+btn('Начать матч','startMatch()','primary')+btn('К участникам','chooseRoster()','quiet full'))
+ modal('Составы','<small>'+esc(draft.place)+' · '+teams.map(t=>strength(t).toFixed(1)).join(' / ')+' по силе</small><p>Вратарей можно указать позже. Чтобы поменять двух игроков местами, нажми на их имена.</p><div class="grid">'+teams.map((ps,s)=>'<div><label for="gk'+s+'" class="'+color[s]+'">'+team[s]+' · вратарь</label><select id="gk'+s+'" onchange="setKeeper('+s+',this.value)"><option value="">Не указан</option>'+byAttendance(ps).map(i=>'<option value="'+i+'" '+(keep[s]===i?'selected':'')+'>'+nm(i)+'</option>').join('')+'</select></div>').join('')+'</div>'+chooseGrid(teams,'swap',draft.mark)+btn('Переформировать','balance()','secondary')+btn('Случайно','balance(true)','secondary')+btn(prepared?'Сохранить изменения':'Сохранить на потом','saveDraft()','secondary')+'<small class="note">Для переноса на другое устройство дождись статуса «Синхронизировано».</small>'+btn('Начать матч','startMatch()','primary')+btn('К участникам','chooseRoster()','quiet full'))
 }
 function swap(p){const d=draft,q=d.mark;if(q==null||q===p||side(d,p)===side(d,q)){d.mark=p===q?null:p;previewTeams();return}
  const replace=i=>i===q?p:i===p?q:i;d.teams=d.teams.map(t=>t.map(replace));d.keep=d.teams.map((t,s)=>{
@@ -582,7 +583,7 @@ function swap(p){const d=draft,q=d.mark;if(q==null||q===p||side(d,p)===side(d,q)
   d.manual[s]=false;return autoKeeper(t)
  });d.mark=null;previewTeams()
 }
-function startMatch(){if(!admin||!draft?.teams||active()!==-1)return;prepared=null;db.games.push({place:draft.place.trim(),teams:draft.teams,keep:draft.keep,ev:[],start:Date.now(),end:0});draft=null;gid=db.games.length-1;tab='field';update();window.scrollTo(0,0)}
+function startMatch(){if(!admin||!draft?.teams||active()!==-1)return;const origin=prepared;prepared=null;db.games.push({id:origin?.id,rev:origin?.rev,place:draft.place.trim(),teams:draft.teams,keep:draft.keep,ev:[],start:Date.now(),end:0});draft=null;gid=db.games.length-1;tab='field';update();window.scrollTo(0,0)}
 </script>
 <script src="./cloud.js"></script>
 <script>boot()</script></body></html>

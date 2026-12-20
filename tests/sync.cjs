@@ -146,17 +146,41 @@ vm.runInContext(`
  navigator.onLine=false;admin=true;queue=[];db.games=[];gid=-1;
  draft={place:'МШК',ids:new Set([0,1]),teams:null};
  balance();setKeeper(0,'0');saveDraft();await flush;
- assert.equal(queue.length,0);assert.equal(db.games.length,0);
+ assert.equal(queue.length,1);assert.equal(db.games.length,0);
+ const draftId=prepared.id;remote.football_matches=[];
+ session={access:'test',until:Date.now()+1000000};
+ navigator.onLine=true;await sync();assert.equal(queue.length,0);
+ assert.equal(db.games.length,0);assert.equal(remote.football_matches[0].id,draftId);
+ // Simulate a second PIN device with no cached lineup.
+ prepared=null;session={pinSession:testSecret,until:Date.now()+100000};
+ api=async(path,method,body)=>{
+  if(body?.action==='check'){
+   assert.equal(body.payload.read,'draft');
+   return {draft:remote.football_matches.find(m=>m.draft_manual&&!m.deleted_at)??null}
+  }
+  if(body?.action==='football_matches'){
+   const [record]=await browserAPI('/rest/v1/football_matches','PATCH',body.payload);
+   return record
+  }
+  if(path.includes('football_matches'))return remote.football_matches.filter(m=>!m.draft_manual&&!m.deleted_at);
+  return browserAPI(path,method,body)
+ };
+ await sync();assert.equal(prepared.id,draftId);assert.equal(prepared.rev,1);
+ navigator.onLine=false;
  prepared=(await openStorage()).prepared;db.players.reverse();
  assert(draftPanel().includes('Открыть составы'));
  setup();assert.equal(draft.keep[0],1);assert.equal(draft.teams[0][0],1);
  swap(1);swap(0);setKeeper(1,'1');saveDraft();await flush;
  prepared=(await openStorage()).prepared;setup();assert.equal(draft.teams[1][0],1);
- assert.equal(draft.keep[1],1);assert.equal(queue.length,0);
+ assert.equal(draft.keep[1],1);assert.equal(queue.length,1);
  const now=Date.now();startMatch();startMatch();await flush;
  assert(game().start>=now);assert.equal(game().place,'МШК');
- assert.equal(db.games.length,1);assert.equal(queue.length,1);
+ assert.equal(db.games.length,1);assert.equal(queue.length,2);
  assert.equal((await openStorage()).prepared,null);
- console.log('Offline draft, reordered player IDs, saved swaps, keepers and single delayed start PASS')
+ assert.equal(game().id,draftId);assert.equal(game().rev,3);
+ navigator.onLine=true;await sync();assert.equal(queue.length,0);
+ assert.equal(remote.football_matches.length,1);assert.equal(remote.football_matches[0].draft_manual,null);
+ assert(!prepared);assert.equal(active(),0);assert.equal(game().id,draftId);
+ console.log('Desktop to PIN device, offline draft, reordered player IDs, saved swaps, keepers and single delayed start PASS')
 })()
 `,context).catch(e=>{console.error(e);process.exitCode=1});
