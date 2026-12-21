@@ -34,7 +34,7 @@ vm.runInContext(`
   if(method==='PATCH'){
    const i=rows.findIndex(r=>r.id===body.id);
    if(rows[i].revision+1!==body.revision)return [];
-   rows[i]=body;return [body]
+   rows[i]={...rows[i],...body};return [body]
   }
   return rows
  };
@@ -111,6 +111,8 @@ vm.runInContext(`
  navigator.onLine=false;await persist();
  assert.equal(queue[0].body.keepers[0],null);
  assert.equal(queue[0].body.events[0].s,0);
+ const penalty=decode(remote.football_players,[encode({...fixture,ev:[{k:'goal',penalty:true,t:3,p:0,a:null}]},false)]).games[0];
+ assert(penalty.ev[0].penalty);assert.equal(penalty.ev[0].a,null);assert.equal(tally(penalty).stats[0].goal,1);
  const restored=decode(remote.football_players,[queue[0].body]).games[0];
  assert.equal(tally(restored).saves[0],1);assert.equal(tally(restored).stats[0].save,0);
  assert.throws(()=>decode(remote.football_players,[{...queue[0].body,events:[{k:'save',p:null,t:1,s:2}]}]));
@@ -120,6 +122,21 @@ vm.runInContext(`
  navigator.onLine=true;await sync();assert.equal(queue.length,0);
  assert(remote.football_matches[1].deleted_at);assert.equal(db.games.length,1);
  assert.equal(game().id,remote.football_matches[0].id);
+ admin=false;
+ for(const view of [matchView,playersView,historyView]){
+  assert(!/modify[(]|setup[(]|addPlayer[(]|askDelete[(]|showArchive[(]|class="rate"/.test(view()))
+ }
+ profile(0);assert(!/Войти|рейтинг|Изменить/i.test($('sheet').innerHTML));closeDlg();
+ setup();assert(!$('dlg').open);
+ await showArchive();assert(!$('dlg').open);
+ admin=true;
+ await showArchive();assert($('sheet').innerHTML.includes('Восстановить'));
+ $('recover-0').onclick();navigator.onLine=false;$('recoverMatch').onclick();await flush;
+ assert.equal(queue.length,1);assert.equal(queue[0].body.deleted_at,null);
+ navigator.onLine=true;await sync();assert.equal(queue.length,0);
+ assert.equal(db.games.length,2);assert.equal(db.games[1].id,fixture.id);
+ assert.equal(db.games[1].ev[0].s,0);
+ console.log('Read-only spectator screens and admin-only match restore PASS');
  console.log('Offline create, team save and confirmed removal survive sync PASS');
  navigator.onLine=false;
  game().ev.push({k:'save',p:0,t:7,a:null});await persist();

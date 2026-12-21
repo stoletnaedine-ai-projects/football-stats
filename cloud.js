@@ -45,7 +45,7 @@ function encode(row,isPlayer){
  if(isPlayer)return {...record,display_name:row.name,archived:!!row.archived,position_code:row.role,initial_rating:row.base??DEFAULT_RATING};
  return {...record,draft_manual:null,venue:row.place,started_at:new Date(row.start).toISOString(),ended_at:row.end?new Date(row.end).toISOString():null,
  teams:row.teams.map(t=>t.map(id)),keepers:row.keep.map(p=>p==null?null:id(p)),
- events:row.ev.map(e=>({k:e.k,t:e.t,...(e.p==null?{p:null,s:e.s}:{p:id(e.p)}),a:e.a==null?null:id(e.a)}))}
+ events:row.ev.map(e=>({k:e.k,t:e.t,...(e.penalty?{penalty:true}:{}),...(e.p==null?{p:null,s:e.s}:{p:id(e.p)}),a:e.a==null?null:id(e.a)}))}
 }
 function decode(players,matches){
  const ids=new Map(players.map((p,i)=>[p.id,i]));
@@ -61,16 +61,16 @@ function decode(players,matches){
     return {k:e.k,t:e.t,p:null,a:null,s:e.s};
    const p=idx(e.p),a=e.a==null?null:idx(e.a);
    if(!teams.some(t=>t.includes(p)&&(a==null||t.includes(a))))throw Error('roster');
-   return {k:e.k,t:e.t,p,a}
+   return {k:e.k,t:e.t,p,a,...(e.penalty&&e.k==='goal'?{penalty:true,a:null}:{})}
   });
   return {...meta(g),teams,keep,ev,place:g.venue,start:Date.parse(g.started_at),end:g.ended_at?Date.parse(g.ended_at):0}
  })}
 }
-async function persist(playerIndex=null,removed=null){
+async function persist(playerIndex=null,removed=null,restored=null){
  const isPlayer=playerIndex!==null;
- const r=removed??(isPlayer?db.players[playerIndex]:game());
+ const r=restored??removed??(isPlayer?db.players[playerIndex]:game());
  r.id??=crypto.randomUUID();r.rev=(r.rev||0)+1;r.op=crypto.randomUUID();
- const body=removed?{id:r.id,revision:r.rev,operation_id:r.op,deleted_at:new Date().toISOString()}:encode(r,isPlayer);
+ const body=restored?{id:r.id,revision:r.rev,operation_id:r.op,deleted_at:null}:removed?{id:r.id,revision:r.rev,operation_id:r.op,deleted_at:new Date().toISOString()}:encode(r,isPlayer);
  queue.push({table:isPlayer?'football_players':'football_matches',body});
  stamp++;await checkpoint();
  if(blocked)return notify('Ошибка хранения. Скачай копию.');
@@ -117,17 +117,18 @@ function expirePin(){
   render();if(queue.length)setSyncLabel('Нужен вход')
  }
 }
-function protect(fn,useEmail=false){
+function protect(fn,useEmail=false,login=false){
  if(blocked)return details();
  expirePin();
  if(admin)return fn();
+ if(!login)return;
  let mail='';try{mail=localStorage.getItem(prefix+'-mail')||''}catch{}
  const fields=useEmail?
  '<label for="mail">Почта</label><input id="mail" type="email" autocomplete="username" required value="'+esc(mail)+'"><label for="pin">Пароль</label><input id="pin" type="password" autocomplete="current-password" required>':
  '<label for="pin">PIN ведущего</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" minlength="4" required autocomplete="off" placeholder="4 цифры" style="text-align:center;font-size:23px;padding:13px">';
  modal('Вход ведущего','<form id="login">'+fields+'<p id="err" role="alert"></p><button class="primary" type="submit">Войти</button></form><button class="quiet full" id="switchLogin">'+(useEmail?'Войти по PIN':'Войти по почте')+'</button><p class="note">Войди с интернетом до выезда на поле. Для просмотра вход не нужен.</p>');
  const form=$('login'),other=$('switchLogin');
- other.onclick=()=>protect(fn,!useEmail);
+ other.onclick=()=>protect(fn,!useEmail,true);
  $('pin').focus();
  form.onsubmit=async e=>{
   e.preventDefault();const button=form.querySelector('button');
@@ -148,7 +149,7 @@ function protect(fn,useEmail=false){
  }
 }
 function lock(){
- if(!admin)return protect(()=>{});
+ if(!admin)return protect(()=>{},false,true);
  modal('Выйти на этом устройстве?',(queue.length?'<p>Изменения останутся в очереди до следующего входа.</p>':'')+btn('Выйти','signOut()','danger')+btn('Отмена','closeDlg()','secondary'))
 }
 function signOut(){
@@ -247,15 +248,15 @@ async function sync(){
   }
   setSyncLabel(queue.length?'В очереди':'Синхронизировано')
  }catch(e){
-  if(e.code===401||e.code===403){saveSession(null);render();setSyncLabel('Нужен вход')}
+  if(e.code===401||e.code===403){saveSession(null);if($('dlg').open)closeDlg();render();setSyncLabel('Нужен вход')}
   else setSyncLabel(e.code?'Ошибка '+e.code+' · Повторить':'Нет связи · Повторить')
  }finally{syncing=false;if(refreshAfterLogin||queue.length&&statusText==='В очереди'){refreshAfterLogin=false;sync()}}
 }
 function details(){
  const msg=blocked?'Не удалось обновить хранилище. Возможно, матч открыт во второй вкладке. Скачай копию перед перезагрузкой.':conflict?'На другом устройстве матч уже изменён. Отправка остановлена. Сохрани копию для сверки перед выбором версии.':'Ожидают отправки: '+queue.length+'. '+(lastCheck?'Последнее обновление в '+clock(Date.parse(lastCheck))+'.':'');
  modal('Данные на телефоне','<p>'+msg+'</p><p id="swinfo"></p>'+
-  (!blocked&&!conflict?btn(queue.length&&!admin?'Войти':'Обновить',queue.length&&!admin?'lock()':'closeDlg();sync()','primary'):'')+
-  btn('Скачать копию JSON','backup()','secondary')+(conflict?btn('Взять версию сервера','resolveConflict()','danger'):''));
+  (!blocked&&!conflict?btn('Обновить','closeDlg();sync()','primary'):'')+
+  (admin?btn('Скачать копию JSON','backup()','secondary'):'')+(admin&&conflict?btn('Взять версию сервера','resolveConflict()','danger'):''));
  $('swinfo').textContent=navigator.serviceWorker?.controller?'Интерфейс доступен без сети на этом устройстве.':'Для первого запуска без сети открой приложение с интернетом и дождись загрузки.'
 }
 function backup(){
@@ -333,4 +334,45 @@ async function boot(){
    if(!queue.length&&!busy&&!$('dlg').open&&active()<0)notify('Приложение обновлено. Открой страницу заново.')
   })
  }).catch(()=>{})
+}
+
+// Fetch archived matches only on an explicit editor request.
+async function showArchive(){
+ expirePin();
+ if(!admin||!session)return;
+ if(blocked||conflict)return details();
+ if(!navigator.onLine||queue.length)return notify('Для архива подключись к сети и дождись синхронизации');
+ const viewer=session;
+ modal('Архив матчей','<p id="archiveLoading">Загружаем игры…</p>');
+ try{
+  const rows=viewer.pinSession?(await pinRequest('check',viewer.pinSession,{read:'archive'})).archive:
+   await readAll('football_matches','deleted_at.desc&deleted_at=not.is.null&draft_manual=is.null',viewer.access);
+  if(session!==viewer||!$('dlg').open||!$('archiveLoading'))return;
+  const matches=decode(db.players.map(p=>encode(p,true)),rows.filter(r=>r.deleted_at&&!r.draft_manual).map(r=>({...r,deleted_at:null}))).games;
+  modal('Архив матчей',matches.map((g,i)=>
+   '<div class="stat section"><h3 class="member-name">'+esc(g.place)+' · '+tally(g).sc.join(' : ')+'</h3><small>'+
+   new Date(g.start).toLocaleDateString('ru')+' · '+clock(g.start)+(g.end?' — '+clock(g.end):' · Не завершён')+'</small>'+
+   '<button class="secondary" id="recover-'+i+'">Восстановить</button></div>').join('')||'<p>Архив пуст</p>');
+  matches.forEach((g,i)=>$('recover-'+i).onclick=()=>{
+   if(!admin||session!==viewer)return;
+   if(!g.end&&active()>=0)return modal('Идёт другой матч','<p>Сначала заверши текущую игру.</p>');
+   modal('Вернуть матч?','<h3 class="member-name">'+esc(g.place)+' · '+tally(g).sc.join(' : ')+'</h3><p>'+
+    (g.end?'Игра вернётся в историю. Статистика пересчитается.':'Матч снова станет текущим. Таймер продолжится с исходного времени старта.')+
+    '</p><button id="recoverMatch" class="primary">Вернуть матч</button>'+btn('Отмена','closeDlg()','secondary'));
+   $('recoverMatch').onclick=()=>{
+    if(!admin||viewer!==session||!$('dlg').open||db.games.some(m=>m.id===g.id))return;
+    protect(()=>{
+     const previous=game();
+     db.games.push(g);db.games.sort((a,b)=>a.start-b.start);
+     gid=g.end&&previous?db.games.indexOf(previous):db.games.indexOf(g);
+     if(!g.end)tab='field';
+     closeDlg();persist(null,null,g);render()
+    })
+   }
+  })
+ }catch(e){
+  if(viewer!==session||!$('dlg').open)return;
+  if(e.code===401||e.code===403){saveSession(null);closeDlg();render();notify('Войди снова через кнопку вверху');return}
+  modal('Архив матчей','<p>Не удалось загрузить игры. Проверь связь и синхронизацию.</p>'+btn('Повторить','showArchive()','secondary'))
+ }
 }
