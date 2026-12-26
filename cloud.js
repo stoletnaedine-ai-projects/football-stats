@@ -45,7 +45,7 @@ function encode(row,isPlayer){
  if(isPlayer)return {...record,display_name:row.name,archived:!!row.archived,position_code:row.role,initial_rating:row.base??DEFAULT_RATING};
  return {...record,draft_manual:null,venue:row.place,started_at:new Date(row.start).toISOString(),ended_at:row.end?new Date(row.end).toISOString():null,
  teams:row.teams.map(t=>t.map(id)),keepers:row.keep.map(p=>p==null?null:id(p)),
- events:row.ev.map(e=>({k:e.k,t:e.t,...(e.penalty?{penalty:true}:{}),...(e.p==null?{p:null,s:e.s}:{p:id(e.p)}),a:e.a==null?null:id(e.a)}))}
+ events:row.ev.map(e=>({k:e.k,t:e.t,...(e.fixed?{fixed:true}:{}),...(e.penalty?{penalty:true}:{}),...(e.p==null?{p:null,s:e.s}:{p:id(e.p)}),a:e.a==null?null:id(e.a)}))}
 }
 function decode(players,matches){
  const ids=new Map(players.map((p,i)=>[p.id,i]));
@@ -61,7 +61,7 @@ function decode(players,matches){
     return {k:e.k,t:e.t,p:null,a:null,s:e.s};
    const p=idx(e.p),a=e.a==null?null:idx(e.a);
    if(!teams.some(t=>t.includes(p)&&(a==null||t.includes(a))))throw Error('roster');
-   return {k:e.k,t:e.t,p,a,...(e.penalty&&e.k==='goal'?{penalty:true,a:null}:{})}
+   return {k:e.k,t:e.t,p,a,...(e.fixed&&e.k==='save'?{fixed:true}:{}),...(e.penalty&&e.k==='goal'?{penalty:true,a:null}:{})}
   });
   return {...meta(g),teams,keep,ev,place:g.venue,start:Date.parse(g.started_at),end:g.ended_at?Date.parse(g.ended_at):0}
  })}

@@ -149,7 +149,8 @@ function tally(g){
   if(e.k==='keeper'){kg[s]=e.p;if(e.p!=null)stats[e.p].gk=1;continue}
   if(e.k==='save'){
    saves[s]++;
-   if(e.p!=null&&kg[s]!=null)stats[kg[s]].save++;
+   const keeper=e.fixed?e.p:kg[s];
+   if(e.p!=null&&keeper!=null){stats[keeper].save++;stats[keeper].gk=1}
    continue
   }
   stats[e.p][e.k]++;
@@ -191,7 +192,7 @@ const rate=x=>Math.round(x??DEFAULT_RATING);
 
 function go(t,id){tab=t;if(id!=null)gid=id;else if(t==='field')gid=db.games.length-1;render();window.scrollTo(0,0)}
 function render(){
- $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <button type="button" class="tag" onclick="updateApp()" title="Обновить FS" aria-label="Обновить FS, версия 13">7×7 · v13 <span aria-hidden="true">↻</span></button></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
+ $('head').innerHTML='<div class="row brand">'+ico('ball')+'FS <button type="button" class="tag" onclick="updateApp()" title="Обновить FS" aria-label="Обновить FS, версия 14">7×7 · v14 <span aria-hidden="true">↻</span></button></div>'+btn(ico('lock')+(admin?'Выйти':'Войти'),'lock()','quiet');
  $('nav').innerHTML=Object.entries({field:'Матч',people:'Игроки',games:'История'}).map(([k,l])=>btn(ico(k)+l,"go('"+k+"')",tab===k?'on':'')).join('');
  $('root').innerHTML=(tab==='field'?draftPanel():'')+({field:matchView,people:playersView,games:historyView}[tab])();
  setSyncLabel();
@@ -201,7 +202,7 @@ const active=()=>db.games.findIndex(g=>!g.end);
 function tick(){if(game()&&$('tick')&&tab==='field')$('tick').textContent=tm(seconds(game()))}
 setInterval(tick,500);
 function eventName(g,e){
- if(e.k!=='save'||e.p==null)return e.p;
+ if(e.fixed||e.k!=='save'||e.p==null)return e.p;
  const s=side(g,e.p);let id=g.keep[s];
  for(const ev of g.ev){if(e===ev)break;if(ev.k==='keeper'&&eventSide(g,ev)===s)id=ev.p}
  return id
@@ -232,9 +233,54 @@ function matchView(){
  if(g.end)html+=btn('Составы','lineup()','secondary');
  return html
 }
+function transferTeams(g,p){
+ const s=side(g,p);
+ if(!g.teams[s].includes(p)||g.teams[s].length<2)return null;
+ return g.teams.map((t,i)=>i===s?t.filter(x=>x!==p):[...t,p])
+}
+function moveDraft(){
+ if(!admin||draft?.mark==null)return;
+ const teams=transferTeams(draft,draft.mark);
+ if(!teams)return notify('В команде должен остаться хотя бы один игрок');
+ draft.teams=teams;
+ draft.keep=teams.map((t,s)=>{
+  if(draft.manual[s]&&(draft.keep[s]==null||t.includes(draft.keep[s])))return draft.keep[s];
+  draft.manual[s]=false;return autoKeeper(t)
+ });
+ draft.mark=null;previewTeams()
+}
+function chooseTransfer(){
+ if(admin)modal('Кого перевести?',chooseGrid(game().teams,'previewTransfer')+btn('Назад','lineup()','secondary'))
+}
+function previewTransfer(p){
+ if(!admin)return;
+ const g=game(),teams=transferTeams(g,p),s=side(g,p);
+ if(!teams)return notify('В команде должен остаться хотя бы один игрок');
+ const next={...g,teams,keep:g.keep.slice()};
+ if(next.keep[s]===p){next.keep[s]=null;next.keep[1-s]??=p}
+ let lost=0;
+ next.ev=g.ev.map(e=>{
+  if(e.a!=null&&side(next,e.p)!==side(next,e.a)){lost++;return {...e,a:null}}
+  return {...e}
+ });
+ // Keep the original save credit when the two keeper timelines overlap.
+ g.ev.forEach((e,i)=>{
+  if(e.fixed||e.k!=='save'||e.p==null)return;
+  const keeper=eventName(g,e),copy=next.ev[i];
+  if(keeper==null){copy.s=eventSide(g,e);copy.p=null}
+  else if(eventName(next,copy)!==keeper||copy.p!==keeper){copy.p=keeper;copy.fixed=true}
+ });
+ modal('Перевести игрока?', '<h3>'+nm(p)+' → '+team[1-s]+'</h3><p>Состав и статистика изменятся за весь матч. Счёт '+tally(g).sc.join(' : ')+' → '+tally(next).sc.join(' : ')+'</p>'+
+ (lost?'<p>Будут сняты передачи между соперниками · '+lost+'</p>':'')+
+ '<button class="primary" id="confirmTransfer">Перевести</button>'+btn('Назад','chooseTransfer()','secondary'));
+ $('confirmTransfer').onclick=()=>{
+  if(!admin||game()!==g)return closeDlg();
+  Object.assign(g,next);update();lineup()
+ }
+}
 function lineup(){
  const g=game(),{kg,stats}=tally(g);
- modal('Составы','<div class="grid">'+g.teams.map((list,s)=>'<div><h3 class="'+color[s]+'">'+team[s]+'</h3>'+byAttendance(list).sort((a,b)=>Number(kg[s]===b)-Number(kg[s]===a)||stats[b].gk-stats[a].gk).map(p=>btn(nm(p)+((g.end?stats[p].gk:kg[s]===p)?ico('save'):''),'profile('+p+')')).join('')+'</div>').join('')+'</div><p class="note">Перчаткой отмечены вратари '+(g.end?'за весь матч':'на поле')+'.</p>')
+ modal('Составы','<div class="grid">'+g.teams.map((list,s)=>'<div><h3 class="'+color[s]+'">'+team[s]+'</h3>'+byAttendance(list).sort((a,b)=>Number(kg[s]===b)-Number(kg[s]===a)||stats[b].gk-stats[a].gk).map(p=>btn(nm(p)+((g.end?stats[p].gk:kg[s]===p)?ico('save'):''),'profile('+p+')')).join('')+'</div>').join('')+'</div><p class="note">Перчаткой отмечены вратари '+(g.end?'за весь матч':'на поле')+'.</p>'+(admin?btn('Перевести игрока','chooseTransfer()','primary'):''))
 }
 function historyView(){
  const rows=db.games.map((g,i)=>{
@@ -402,7 +448,7 @@ function begin(k,t=seconds(game()),i=-1){
 }
 function chooseGrid(list,fn,selected){
  const stats=totals();
- return '<div class="grid">'+list.map((ps,s)=>'<div><h3 class="'+color[s]+'">'+team[s]+'</h3>'+(fn==='swap'?ps:byAttendance(ps,stats)).map(p=>btn(nm(p),fn+'('+p+')',p===selected?'selected':'')).join('')+'</div>').join('')+'</div>'
+ return '<div class="grid">'+list.map((ps,s)=>'<div><h3 class="'+color[s]+'">'+team[s]+'</h3>'+(fn==='swap'?ps:byAttendance(ps,stats)).map(p=>btn(nm(p),fn+'('+p+')',p===selected?'selected':'')+(fn==='swap'&&p===selected?btn('Перевести в «'+team[1-s]+'»','moveDraft()','primary'):'')).join('')+'</div>').join('')+'</div>'
 }
 function pickEvent(){
  const {k,t,p,i}=pending,g=game(),kg=keepAt(g,t,g.ev[i]);
@@ -439,7 +485,7 @@ function assist(){
 }
 function update(){closeDlg();persist();render()}
 function commit(k,a=null,penalty=false){
- const {t,p,i}=pending,g=game();const e={k,t,p,a:k==='goal'?a:null};if(k==='goal'&&penalty){e.penalty=true;e.a=null}if(p==null)e.s=pending.s;if(i<0)g.ev.push(e);else g.ev[i]=e;
+ const {t,p,i}=pending,g=game();const e={k,t,p,...(k==='save'&&pending.fixed?{fixed:true}:{}),a:k==='goal'?a:null};if(k==='goal'&&penalty){e.penalty=true;e.a=null}if(p==null)e.s=pending.s;if(i<0)g.ev.push(e);else g.ev[i]=e;
  g.ev.sort((a,b)=>a.t-b.t);update()
 }
 function timeInput(t){
@@ -584,7 +630,7 @@ function setKeeper(s,value){
 }
 function previewTeams(){
  const {teams,keep,strength}=draft;
- modal('Составы','<small>'+esc(draft.place)+'</small><p>Вратарей можно указать позже. Чтобы поменять двух игроков местами, нажми на их имена.</p><div class="grid">'+teams.map((ps,s)=>'<div><label for="gk'+s+'" class="'+color[s]+'">'+team[s]+' · вратарь</label><select id="gk'+s+'" onchange="setKeeper('+s+',this.value)"><option value="">Не указан</option>'+byAttendance(ps).map(i=>'<option value="'+i+'" '+(keep[s]===i?'selected':'')+'>'+nm(i)+'</option>').join('')+'</select></div>').join('')+'</div>'+chooseGrid(teams,'swap',draft.mark)+btn('Переформировать','balance()','secondary')+btn('Случайно','balance(true)','secondary')+btn(prepared?'Сохранить изменения':'Сохранить на потом','saveDraft()','secondary')+'<small class="note">Для переноса на другое устройство дождись статуса «Синхронизировано».</small>'+btn('Начать матч','startMatch()','primary')+btn('К участникам','chooseRoster()','quiet full'))
+ modal('Составы','<small>'+esc(draft.place)+'</small><p>Нажми на игрока для перевода или выбери двоих для обмена.</p><div class="grid">'+teams.map((ps,s)=>'<div><label for="gk'+s+'" class="'+color[s]+'">'+team[s]+' · вратарь</label><select id="gk'+s+'" onchange="setKeeper('+s+',this.value)"><option value="">Не указан</option>'+byAttendance(ps).map(i=>'<option value="'+i+'" '+(keep[s]===i?'selected':'')+'>'+nm(i)+'</option>').join('')+'</select></div>').join('')+'</div>'+chooseGrid(teams,'swap',draft.mark)+btn('Переформировать','balance()','secondary')+btn('Случайно','balance(true)','secondary')+btn(prepared?'Сохранить изменения':'Сохранить на потом','saveDraft()','secondary')+'<small class="note">Для переноса на другое устройство дождись статуса «Синхронизировано».</small>'+btn('Начать матч','startMatch()','primary')+btn('К участникам','chooseRoster()','quiet full'))
 }
 function swap(p){const y=$('sheet').scrollTop;function redraw(){previewTeams();$('sheet').scrollTop=y}const d=draft,q=d.mark;if(q==null||q===p||side(d,p)===side(d,q)){d.mark=p===q?null:p;redraw();return}
  const replace=i=>i===q?p:i===p?q:i;d.teams=d.teams.map(t=>t.map(replace));d.keep=d.teams.map((t,s)=>{
